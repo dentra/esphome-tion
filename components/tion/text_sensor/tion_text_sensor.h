@@ -38,6 +38,10 @@ class TionTextSensor : public EntityExtension<text_sensor::TextSensor>,
   void setup() override {
     ESP_LOGD(TAG, "Setting up %s...", this->get_name().c_str());
 
+    if (!PC::is_supported(this)) {
+      return;
+    }
+
     this->parent_->add_on_state_callback([this](const TionState *state) {
       if (!PC::publish_state(this, state)) {
         this->set_has_state(false);

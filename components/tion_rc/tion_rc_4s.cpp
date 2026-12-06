@@ -78,6 +78,7 @@ void Tion4sRC::adv(bool pair) {
     uint16_t company_id;
     esp_bd_addr_t mac;
     tion_dev_info_t::device_type_t type;
+    tion_dev_info_t::device_subtype_t subtype;
     struct {
       bool pair : 8;
     };
@@ -98,6 +99,7 @@ void Tion4sRC::adv(bool pair) {
           .company_id = 0xFFFF,
           .mac = {},
           .type = tion_dev_info_t::device_type_t::BR4S,
+          .subtype = tion_dev_info_t::NONE,
           .pair = pair,
       }},
       .name{},
@@ -188,6 +190,7 @@ void Tion4sRC::on_frame(uint16_t type, const uint8_t *data, size_t size) {
           .work_mode = tion_dev_info_t::NORMAL,
 #endif
           .device_type = tion_dev_info_t::BR4S,
+          .device_subtype = tion_dev_info_t::NONE,
 #ifdef TION_UPDATE_EMU
           .firmware_version = TION_UPDATE_EMU,
           .hardware_version = 1,
@@ -269,6 +272,7 @@ void Tion4sRC::on_frame(uint16_t type, const uint8_t *data, size_t size) {
 
       const FirmwareVersions rsp{
           .device_type = tion_dev_info_t::BR4S,
+          .device_subtype = tion_dev_info_t::NONE,
           .unknown1 = 0,
           .hardware_version = TION_UPDATE_EMU,
       };
@@ -578,6 +582,7 @@ void Tion4sRC::emu_on_frame_(uint16_t type, const uint8_t *data, size_t size) {
       const tion_dev_info_t dev_info{
           .work_mode = tion_dev_info_t::NORMAL,
           .device_type = tion_dev_info_t::BR4S,
+          .device_subtype = tion_dev_info_t::NONE,
           .firmware_version = 0x04C7,
           .hardware_version = 1,
           .reserved = {},

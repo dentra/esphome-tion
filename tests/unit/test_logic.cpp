@@ -1,6 +1,7 @@
 // Common TionApiBase logic: presets, boost, auto mode. Uses 4S over UART as a carrier.
 #include <algorithm>
 #include <cstdarg>
+#include <cstring>
 
 #include "harness.h"
 
@@ -746,4 +747,26 @@ TEST_CASE("auto: boost has priority") {
   CHECK(b.st.fan_speed == 6);
   // auto mode stays enabled during boost
   CHECK(b.api().get_state().auto_state);
+}
+
+TEST_CASE("preset: from_state initializes all bytes") {
+  dentra::tion::TionState st{};
+  st.power_state = true;
+  st.heater_state = false;
+  st.fan_speed = 3;
+  st.target_temperature = 20;
+  st.gate_position = dentra::tion::TionGatePosition::OUTDOOR;
+  st.auto_state = true;
+  st.work_time = 12345;
+
+  dentra::tion::TionApiBase::PresetData a;
+  dentra::tion::TionApiBase::PresetData b;
+  std::memset(&a, 0xAA, sizeof(a));
+  std::memset(&b, 0x55, sizeof(b));
+
+  a.from_state(st);
+  b.from_state(st);
+
+  CHECK(a.work_time == 0);
+  CHECK(std::memcmp(&a, &b, sizeof(a)) == 0);
 }

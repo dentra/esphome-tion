@@ -684,6 +684,7 @@ void TionApiBase::PresetData::from_state(const TionState &state) {
   this->target_temperature = state.target_temperature;
   this->gate_position = state.gate_position;
   this->auto_state = state.auto_state;
+  this->work_time = 0;
 }
 
 void TionApiBase::PresetData::to_call(TionStateCall *call) const {

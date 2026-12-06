@@ -105,7 +105,7 @@ void TionApiComponent::save_state_() {
   if (this->api()->is_boost_running()) {
     return;
   }
-  TionApiBase::PresetData data;  // не инициализируем, все поля будут заполнены из from_state
+  TionApiBase::PresetData data{};
   data.from_state(this->state());
   // спец обработка для авто-режима
   if (data.auto_state > 0) {
@@ -116,7 +116,7 @@ void TionApiComponent::save_state_() {
       data.power_state = -1;
     }
   }
-  TionApiBase::PresetData rtc_data;  // не инициализируем, все поля будут заполнены из load
+  TionApiBase::PresetData rtc_data{};
   if (!this->rtc_pref_.load(&rtc_data) || memcmp(&data, &rtc_data, sizeof(data)) != 0) {
     ESP_LOGD(TAG, "Saving state");
     this->rtc_pref_.save(&data);

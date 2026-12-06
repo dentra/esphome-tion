@@ -62,6 +62,7 @@ TEST_CASE("4s uart: device info response") {
   dentra::tion::tion_dev_info_t info{};
   info.work_mode = dentra::tion::tion_dev_info_t::NORMAL;
   info.device_type = dentra::tion::tion_dev_info_t::BR4S;
+  info.device_subtype = dentra::tion::tion_dev_info_t::NONE;
   info.firmware_version = 0x0230;
   info.hardware_version = 0x0100;
 
