@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cmath>
+#include <type_traits>
+
 #include "esphome/core/version.h"
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
@@ -110,7 +113,8 @@ template<typename C> class Controller {
     if constexpr (checker().has_api_get()) {
       // здесь обработчик не зависит от статуса
       auto st = C::get(component->get_parent());
-      if (component->get_parent()->get_force_update() || !component->has_state() || st != component->state) {
+      if (component->get_parent()->get_force_update() || !component->has_state() ||
+          !is_same_state_(st, component->state)) {
         component->publish_state(st);
       }
       return true;
@@ -121,12 +125,14 @@ template<typename C> class Controller {
       }
       if constexpr (checker().has_api_state_get()) {
         auto st = C::get(component->get_parent(), *state);
-        if (component->get_parent()->get_force_update() || !component->has_state() || st != component->state) {
+        if (component->get_parent()->get_force_update() || !component->has_state() ||
+            !is_same_state_(st, component->state)) {
           component->publish_state(st);
         }
       } else {
         auto st = C::get(*state);
-        if (component->get_parent()->get_force_update() || !component->has_state() || st != component->state) {
+        if (component->get_parent()->get_force_update() || !component->has_state() ||
+            !is_same_state_(st, component->state)) {
           component->publish_state(st);
         }
       }
@@ -134,6 +140,18 @@ template<typename C> class Controller {
     }
   }
 
+ protected:
+  // NAN != NAN, поэтому без этой проверки NAN публиковался бы при каждом обновлении состояния
+  template<typename V, typename S> static bool is_same_state_(const V &value, const S &state) {
+    if constexpr (std::is_floating_point_v<V> && std::is_floating_point_v<S>) {
+      if (std::isnan(value) && std::isnan(state)) {
+        return true;
+      }
+    }
+    return !(value != state);
+  }
+
+ public:
   template<typename T, typename V> static void control(T *component, V state) {
     if (is_unsupported(component)) {
       report_unsupported(component);
@@ -481,7 +499,12 @@ struct BoostFanSpeed {
 namespace text_sensor {
 
 struct Errors {
+  static bool is_supported(TionApiComponent *c) { return c->traits().errors_decode != nullptr; }
+
   static std::string get(TionApiComponent *c, const TionState &state) {
+    if (c->traits().errors_decode == nullptr) {
+      return {};
+    }
     return c->traits().errors_decode(state.errors);
   };
 };

@@ -7,7 +7,8 @@ from ..tion import BREEZER_TYPES
 
 _LOGGER = logging.getLogger(__name__)
 
-TION_ALL_TYPES = [*BREEZER_TYPES.keys(), "iq"]
+# dict.fromkeys keeps order and avoids duplicates when "iq" is in BREEZER_TYPES
+TION_ALL_TYPES = list(dict.fromkeys([*BREEZER_TYPES.keys(), "iq"]))
 TION_ALL_PORTS = ["uart", "ble"]
 
 
@@ -59,11 +60,11 @@ def FILTER_SOURCE_FILES() -> list[str]:
             for suffix in suffixes:
                 if entry.name.endswith(suffix):
                     if (
-                        "4s" in included_types
+                        ("4s" in included_types or "iq" in included_types)
                         and typ == "lt"
                         and entry.name.startswith("tion-api-ble-lt.")
                     ):
-                        pass  # tion 4s ble requires lt ble
+                        pass  # tion 4s and iq ble require lt ble
                     else:
                         files_to_filter.append(entry.name)
         for prt in excluded_ports:

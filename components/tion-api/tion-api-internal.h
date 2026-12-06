@@ -18,8 +18,8 @@ struct tion_dev_info_t {
   } work_mode;
   // NOLINTNEXTLINE(readability-identifier-naming)
   enum device_type_t : uint32_t {
-    // Tion IQ 200
-    IQ200 = 0x8001,
+    // Tion IQ 200, FW 0001
+    IQ200 = 0x8012,
     // Tion Lite
     BRLT = 0x8002,
     // Tion 4S
