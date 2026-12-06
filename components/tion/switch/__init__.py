@@ -50,6 +50,11 @@ PC = new_pc(
         "auto": {
             CONF_ICON: cgp.ICON_FAN_AUTO,
         },
+        # Tion IQ only, child lock
+        "lock": {
+            CONF_ENTITY_CATEGORY: ENTITY_CATEGORY_CONFIG,
+            CONF_ICON: "mdi:lock",
+        },
         # aliases
         "buzzer": "sound",
         "heat": "heater",

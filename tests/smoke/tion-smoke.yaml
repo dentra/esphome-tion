@@ -7,6 +7,7 @@ substitutions:
   port_3s: /dev/null
   port_lt: /dev/null
   port_o2: /dev/null
+  port_iq: /dev/null
   time_platform: host
   # breezer state poll interval, overridden by e2e tests
   tion_update_interval: 60s
@@ -48,12 +49,14 @@ external_components:
       - tion_4s_uart
       - tion_lt_uart
       - tion_o2_uart
+      - tion_iq_uart
 
 packages:
   e4s: !include { file: entities.yaml, vars: { tid: tion_api, p: 4S } }
   e3s: !include { file: entities.yaml, vars: { tid: tion_3s_api, p: 3S } }
   elt: !include { file: entities.yaml, vars: { tid: tion_lt_api, p: LT } }
   eo2: !include { file: entities.yaml, vars: { tid: tion_o2_api, p: O2 } }
+  eiq: !include { file: entities_iq.yaml, vars: { tid: tion_iq_api, p: IQ } }
   # package automations are bound to tion_api (4S)
   energy: !include ../../packages/tion/energy.yaml
   auto_co2: !include ../../packages/tion/auto_co2.yaml
@@ -66,12 +69,14 @@ uart:
   - { id: uart_3s, port: $port_3s, baud_rate: 115200 }
   - { id: uart_lt, port: $port_lt, baud_rate: 115200 }
   - { id: uart_o2, port: $port_o2, baud_rate: 115200 }
+  - { id: uart_iq, port: $port_iq, baud_rate: 115200 }
 
 vport:
   - { platform: tion_4s_uart, id: vport_4s, uart_id: uart_4s }
   - { platform: tion_3s_uart, id: vport_3s, uart_id: uart_3s }
   - { platform: tion_lt_uart, id: vport_lt, uart_id: uart_lt }
   - { platform: tion_o2_uart, id: vport_o2, uart_id: uart_o2 }
+  - { platform: tion_iq_uart, id: vport_iq, uart_id: uart_iq }
 
 sensor:
   - platform: template
@@ -130,6 +135,15 @@ tion:
     presets:
       comfort: { fan_speed: 3, temperature: 20 }
 
+  - id: tion_iq_api
+    type: iq
+    vport_id: vport_iq
+    update_interval: $tion_update_interval
+    state_timeout: $tion_state_timeout
+    presets:
+      sleep: { fan_speed: 1 }
+      smart: { auto: true }
+
 # tion actions and conditions, compiled only, the script is never executed
 script:
   - id: smoke_actions
@@ -169,3 +183,12 @@ script:
             - tion.heater.turn_off: tion_lt_api
             - tion.boost.turn_off: tion_lt_api
             - tion.auto.turn_off: tion_lt_api
+      - if:
+          condition:
+            - tion.auto.is_off: tion_iq_api
+          then:
+            - tion.auto.turn_on: tion_iq_api
+            - tion.boost.toggle: tion_iq_api
+            - tion.fan_speed.set:
+                id: tion_iq_api
+                value: 2

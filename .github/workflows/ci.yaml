@@ -76,12 +76,14 @@ jobs:
       fail-fast: false
       matrix:
         # run copies of the current job in parallel
-        type: [4s, 3s, lt, o2]
+        type: [4s, 3s, lt, o2, iq]
         port: [uart, ble]
         conn: [api, mqtt]
         exclude:
           - type: o2
             port: ble
+          - type: iq
+            port: uart
     steps:
       - name: Check out code
         uses: actions/checkout@v7
@@ -117,11 +119,13 @@ jobs:
       fail-fast: false
       matrix:
         # run copies of the current job in parallel
-        type: [4s, 3s, lt, o2]
+        type: [4s, 3s, lt, o2, iq]
         port: [uart, ble]
         exclude:
           - type: o2
             port: ble
+          - type: iq
+            port: uart
     steps:
       - name: Check out code
         uses: actions/checkout@v7

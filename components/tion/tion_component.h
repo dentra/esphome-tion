@@ -21,6 +21,9 @@
 #ifdef USE_TION_LT
 #include "../tion-api/tion-api-lt.h"
 #endif
+#ifdef USE_TION_IQ
+#include "../tion-api/tion-api-iq.h"
+#endif
 #include "tion_vport.h"
 #include "tion_prefs.h"
 
@@ -234,6 +237,19 @@ class TionLtApiComponent : public TionApiComponentBase<dentra::tion::TionLtApi> 
 
  protected:
   TionVPortType vport_type_;
+};
+#endif
+
+#ifdef USE_TION_IQ
+class TionIqApiComponent : public TionApiComponentBase<dentra::tion_iq::TionIqApi> {
+ public:
+  explicit TionIqApiComponent(TionApiComponentBase::Api *api, TionVPortType vport_type)
+      : TionApiComponentBase(api, vport_type) {
+    // одновременно ожидается не более одного отложенного запроса состояния
+    api->set_defer([this](uint32_t timeout, std::function<void()> &&fn) {
+      this->set_timeout("iq_defer", timeout, std::move(fn));
+    });
+  }
 };
 #endif
 

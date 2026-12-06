@@ -1,6 +1,6 @@
 {%- if (port|length) == 0 or (type|length) == 0 %}{{ ("port or type not defined")|raise}}{% endif -%}
 {%- set supports_kiv = type == "lt" and port == "uart" -%}
-{%- set supports_auto = packages["tion/auto_co2"].enabled -%}
+{%- set supports_auto = type != "iq" and packages["tion/auto_co2"].enabled -%}
 substitutions:
   {%- if port == "ble" %}
   ## Tion mac address. Setup yours.
@@ -135,6 +135,7 @@ vport:
     connection_timeout: 5s
     {%- endif %}
 
+{% if type != "iq" -%}
 ## Main climate component configuration.
 ## See detailed description and additional parameters at CONFIGURATION.md
 tion:
@@ -526,4 +527,7 @@ time:
       - tion.fan_speed.set:
           id: tion_api
           value: 1
+{%- endif %}
+{%- else %}
+{%- include "configs/tion-iq.yaml.j2" %}
 {%- endif %}

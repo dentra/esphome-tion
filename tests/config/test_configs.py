@@ -75,3 +75,68 @@ def test_enable_kiv_over_ble_is_rejected() -> None:
     res = esphome_config(dst)
     assert res.returncode != 0
     assert "enable_kiv is supported only over UART" in res.stdout + res.stderr
+
+
+def config_variant(src_name: str, dst_name: str, old: str, new: str) -> Path:
+    """Copies tests/gen config with replaced text, relative paths in config stay valid."""
+    src = ROOT / "tests" / "gen" / src_name
+    dst = BUILD / "config-tests" / dst_name
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(src.with_name("secrets.yaml"), dst.with_name("secrets.yaml"))
+    text = src.read_text()
+    assert old in text
+    dst.write_text(text.replace(old, new, 1))
+    return dst
+
+
+def test_iq_config() -> None:
+    """Tion IQ is controlled with fan, has IQ only entities and no climate."""
+    config = validated(ROOT / "tests" / "gen" / "tion-iq-ble-api.yaml")
+    assert [t["type"] for t in config["tion"]] == ["iq"]
+    assert "climate" not in config
+    assert any(f.get("platform") == "tion" for f in config["fan"])
+    types = {(domain, e.get("type")) for domain in ("sensor", "switch", "select", "text_sensor")
+             for e in config.get(domain, []) if e.get("platform") == "tion"}
+    assert {("sensor", "pm25"), ("switch", "lock"), ("switch", "sound"), ("select", "led_mode"),
+            ("text_sensor", "air_quality")} <= types
+
+
+IQ_REJECTED = {
+    "climate": ("\nfan:\n", "\nclimate:\n  - platform: tion\n    name: Climate\n\nfan:\n",
+                "climate is not supported for the type iq"),
+    "auto": ("tion:\n  type: iq\n", "tion:\n  type: iq\n  auto:\n    co2: true\n",
+             "auto is not supported for the type iq"),
+    "button_presets": ("tion:\n  type: iq\n",
+                       "tion:\n  type: iq\n  button_presets:\n    temperature: [10, 15, 20]\n"
+                       "    fan_speed: [1, 3, 5]\n",
+                       "button_presets is not valid for the type"),
+    "enable_kiv": ("tion:\n  type: iq\n", "tion:\n  type: iq\n  enable_kiv: true\n",
+                   "enable_kiv is valid only for the type lt"),
+    "number_auto": ("\nnumber:\n", "\nnumber:\n  - platform: tion\n    type: auto_setpoint\n    name: Auto Setpoint\n",
+                    "number type auto_setpoint is not supported for the type iq"),
+    "number_target_temperature": ("\nnumber:\n",
+                                  "\nnumber:\n  - platform: tion\n    type: target_temperature\n    name: Target Temp\n",
+                                  "number type target_temperature is not supported for the type iq"),
+    "switch_heater": ("\nswitch:\n", "\nswitch:\n  - platform: tion\n    type: heater\n    name: Heater\n",
+                      "switch type heater is not supported for the type iq"),
+    "preset_heater": ("tion:\n  type: iq\n", "tion:\n  type: iq\n  presets:\n    warm: { heater: true }\n",
+                      "heater is not supported for the type iq"),
+}
+
+
+@pytest.mark.parametrize("case", IQ_REJECTED.keys())
+def test_iq_unsupported_is_rejected(case: str) -> None:
+    """Breezer only features must fail validation for Tion IQ."""
+    old, new, error = IQ_REJECTED[case]
+    res = esphome_config(config_variant("tion-iq-ble-api.yaml", f"tion-iq-ble-{case}.yaml", old, new))
+    assert res.returncode != 0
+    assert error in res.stdout + res.stderr
+
+
+def test_iq_entities_for_breezer_are_rejected() -> None:
+    """Tion IQ only entities must fail validation for breezers."""
+    dst = config_variant("tion-4s-ble-api.yaml", "tion-4s-ble-pm25.yaml", "\nsensor:\n",
+                         "\nsensor:\n  - platform: tion\n    type: pm25\n    name: PM2.5\n")
+    res = esphome_config(dst)
+    assert res.returncode != 0
+    assert "sensor type pm25 is supported only for the type iq" in res.stdout + res.stderr

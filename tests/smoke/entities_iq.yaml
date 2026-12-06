@@ -1,0 +1,50 @@
+# All tion entities supported by Tion IQ bound to a single purifier.
+# vars:
+#   tid - tion component id
+#   p   - entity name prefix
+binary_sensor:
+  - { platform: tion, tion_id: $tid, name: "$p State", type: state }
+  - { platform: tion, tion_id: $tid, name: "$p Power", type: power }
+  - { platform: tion, tion_id: $tid, name: "$p Sound", type: sound }
+  - { platform: tion, tion_id: $tid, name: "$p Filter", type: filter }
+  - { platform: tion, tion_id: $tid, name: "$p Boost", type: boost }
+  - { platform: tion, tion_id: $tid, name: "$p Auto", type: auto }
+
+sensor:
+  - { platform: tion, tion_id: $tid, name: "$p Fan Speed", type: fan_speed }
+  - { platform: tion, tion_id: $tid, name: "$p Work Time", type: work_time }
+  - { platform: tion, tion_id: $tid, name: "$p Work Time Days", type: work_time_days }
+  - { platform: tion, tion_id: $tid, name: "$p Fan Time", type: fan_time }
+  - { platform: tion, tion_id: $tid, name: "$p Fan Time Days", type: fan_time_days }
+  - { platform: tion, tion_id: $tid, name: "$p Filter Time Left", type: filter_time_left }
+  - { platform: tion, tion_id: $tid, name: "$p Filter Time Left Days", type: filter_time_left_days }
+  - { platform: tion, tion_id: $tid, name: "$p Boost Time Left", type: boost_time_left }
+  - { platform: tion, tion_id: $tid, name: "$p PM2.5", type: pm25 }
+  - { platform: tion, tion_id: $tid, name: "$p VOC", type: voc }
+
+text_sensor:
+  - { platform: tion, tion_id: $tid, name: "$p Firmware Version", type: firmware_version }
+  - { platform: tion, tion_id: $tid, name: "$p Hardware Version", type: hardware_version }
+  - { platform: tion, tion_id: $tid, name: "$p Air Quality", type: air_quality }
+
+switch:
+  - { platform: tion, tion_id: $tid, name: "$p Power", type: power }
+  - { platform: tion, tion_id: $tid, name: "$p Sound", type: sound }
+  - { platform: tion, tion_id: $tid, name: "$p Boost", type: boost }
+  - { platform: tion, tion_id: $tid, name: "$p Auto", type: auto }
+  - { platform: tion, tion_id: $tid, name: "$p Lock", type: lock }
+
+number:
+  - { platform: tion, tion_id: $tid, name: "$p Fan Speed", type: fan_speed }
+  - { platform: tion, tion_id: $tid, name: "$p Boost Time", type: boost_time }
+  - { platform: tion, tion_id: $tid, name: "$p Boost Fan Speed", type: boost_fan_speed }
+
+select:
+  - { platform: tion, tion_id: $tid, name: "$p Presets", type: presets }
+  - { platform: tion, tion_id: $tid, name: "$p Fan Speed", type: fan_speed }
+  - { platform: tion, tion_id: $tid, name: "$p Led Mode", type: led_mode }
+
+fan:
+  - platform: tion
+    tion_id: $tid
+    name: "$p Fan"

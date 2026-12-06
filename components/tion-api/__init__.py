@@ -65,6 +65,12 @@ def FILTER_SOURCE_FILES() -> list[str]:
                         and entry.name.startswith("tion-api-ble-lt.")
                     ):
                         pass  # tion 4s and iq ble require lt ble
+                    elif (
+                        "iq" in included_types
+                        and typ == "4s"
+                        and entry.name.startswith("tion-api-uart-4s.")
+                    ):
+                        pass  # tion iq uart uses 4s uart frames
                     else:
                         files_to_filter.append(entry.name)
         for prt in excluded_ports:
