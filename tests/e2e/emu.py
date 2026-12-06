@@ -166,8 +166,8 @@ class Tion4sState:
         self.ma_connected = bool(ext_flags & (1 << 0))
 
 
-class Tion4sUart(UartEmulator):
-    """Tion 4S UART: 3A <size LE16> <type LE16> <data> <crc16 BE>."""
+class Tion3aUart(UartEmulator):
+    """Binary UART protocol: 3A <size LE16> <type LE16> <data> <crc16 BE>."""
 
     MAGIC = 0x3A
     STATE_SET = 0x3230
@@ -175,16 +175,6 @@ class Tion4sUart(UartEmulator):
     STATE_REQ = 0x3232
     DEV_INFO_RSP = 0x3331
     DEV_INFO_REQ = 0x3332
-    TIME_SET = 0x3630
-    TIME_RSP = 0x3631
-    TIME_REQ = 0x3632
-    HEARTBEAT_RSP = 0x3931
-    HEARTBEAT_REQ = 0x3932
-
-    def __init__(self, port: PtyPort) -> None:
-        super().__init__(port)
-        self.state = Tion4sState()
-        self.firmware_version = 0x0230
 
     def _parse(self) -> list[Frame]:
         frames = []
@@ -205,13 +195,28 @@ class Tion4sUart(UartEmulator):
             raw = bytes(self._rx[:size])
             del self._rx[:size]
             if crc16(raw) != 0:
-                _LOGGER.warning("4s: bad crc %s", raw.hex("."))
+                _LOGGER.warning("3a: bad crc %s", raw.hex("."))
                 continue
             frames.append(Frame(raw[3] | raw[4] << 8, raw[5:-2]))
 
     def _send(self, frame_type: int, data: bytes) -> None:
         raw = struct.pack("<BHH", self.MAGIC, len(data) + 7, frame_type) + data
         self.port.write(raw + struct.pack(">H", crc16(raw)))
+
+
+class Tion4sUart(Tion3aUart):
+    """Tion 4S UART: 3A <size LE16> <type LE16> <data> <crc16 BE>."""
+
+    TIME_SET = 0x3630
+    TIME_RSP = 0x3631
+    TIME_REQ = 0x3632
+    HEARTBEAT_RSP = 0x3931
+    HEARTBEAT_REQ = 0x3932
+
+    def __init__(self, port: PtyPort) -> None:
+        super().__init__(port)
+        self.state = Tion4sState()
+        self.firmware_version = 0x0230
 
     def send_state(self, request_id: int = 1) -> None:
         self._send(self.STATE_RSP, struct.pack("<I", request_id) + self.state.pack())
@@ -553,3 +558,165 @@ class TionLtUart(UartEmulator):
             st.filter_time = 15552000
         elif frame.type == "set_filtertime":
             st.filter_time = int(arg)
+
+
+#
+# Tion IQ 200
+#
+
+
+@dataclass
+class TionIqState:
+    """Состояние очистителя Tion IQ 200 (31-байтный ответ STATE_RSP)."""
+
+    power_state: bool = True
+    sound_state: bool = True
+    led_state: int = 3
+    lock_state: bool = False
+    ma_auto: bool = False
+    timer_state: bool = False
+    unknown2: int = 0x06
+    fan_speed: int = 2
+    timer: int = 0
+    pm_value: int = 12
+    voc_value: int = 0
+    work_time: int = 100000
+    fan_time: int = 90000
+    filter_time: int = 15552000
+
+    def pack(self) -> bytes:
+        """Упаковка 31-байтного payload состояния устройства."""
+        p0 = (
+            (self.power_state << 0)
+            | (self.sound_state << 1)
+            | ((self.led_state & 0x03) << 2)
+            | (self.lock_state << 4)
+        )
+        p1 = (self.ma_auto << 2) | (self.timer_state << 3)
+        return struct.pack(
+            "<BBBBBHHIII10s",
+            p0,
+            p1,
+            self.unknown2,
+            self.fan_speed if self.power_state else 0,
+            self.timer,
+            self.pm_value,
+            self.voc_value,
+            self.work_time,
+            self.fan_time,
+            self.filter_time,
+            bytes(10),
+        )
+
+    def tick(self, seconds: int = 1) -> None:
+        """Наработка счетчиков: в режиме ожидания растет только work_time."""
+        self.work_time += seconds
+        if self.power_state:
+            self.fan_time += seconds
+
+
+class Iq200Emulator(Tion3aUart):
+    """Эмулятор Tion IQ 200 (FW 0001, HW 1) поверх бинарных кадров 0x3A."""
+
+    def __init__(self, port: PtyPort) -> None:
+        super().__init__(port)
+        self.state = TionIqState()
+        self.last_cmd_id = 100
+        self.firmware_version = 0x0001
+        self.hardware_version = 0x0001
+        # Задержка применения команды после немедленного pre-apply ACK
+        self.apply_delay = 0.15
+        self.applied = 0
+        self.ignored = 0
+        self._saved: dict[str, int | bool] = {
+            "sound_state": self.state.sound_state,
+            "led_state": self.state.led_state,
+            "lock_state": self.state.lock_state,
+            "ma_auto": self.state.ma_auto,
+            "fan_speed": self.state.fan_speed,
+        }
+        self._apply_timers: list[asyncio.TimerHandle] = []
+
+    def detach(self, loop: asyncio.AbstractEventLoop) -> None:
+        for timer in self._apply_timers:
+            timer.cancel()
+        self._apply_timers.clear()
+        super().detach(loop)
+
+    def send_state(self) -> None:
+        self._send(self.STATE_RSP, struct.pack("<I", self.last_cmd_id) + self.state.pack())
+
+    def _apply_set(self, data: bytes) -> None:
+        p0, p1, fan_speed, timer = struct.unpack("<BBBB", data[:4])
+        power_state = bool(p0 & 0x01)
+        sound_state = bool(p0 & 0x02)
+        led_state = (p0 >> 2) & 0x03
+        lock_state = bool(p0 & 0x10)
+        ma_auto = bool(p1 & 0x10)
+        set_timer = bool(p1 & 0x20)
+
+        self.applied += 1
+        st = self.state
+        if not st.power_state and power_state:
+            # Выход из ожидания восстанавливает прежние настройки и игнорирует остальные поля кадра
+            st.power_state = True
+            st.sound_state = bool(self._saved["sound_state"])
+            st.led_state = int(self._saved["led_state"])
+            st.lock_state = bool(self._saved["lock_state"])
+            st.ma_auto = bool(self._saved["ma_auto"])
+            st.fan_speed = int(self._saved["fan_speed"])
+            return
+
+        if not power_state:
+            if st.power_state:
+                self._saved = {
+                    "sound_state": st.sound_state,
+                    "led_state": st.led_state,
+                    "lock_state": st.lock_state,
+                    "ma_auto": st.ma_auto,
+                    "fan_speed": st.fan_speed,
+                }
+                st.power_state = False
+                st.sound_state = True
+                st.led_state = 0
+                st.lock_state = False
+                st.ma_auto = False
+                st.timer_state = False
+                st.timer = 0
+                st.fan_speed = 0
+            return
+
+        st.sound_state = sound_state
+        st.led_state = led_state
+        st.lock_state = lock_state
+        st.ma_auto = ma_auto
+        if not ma_auto:
+            st.fan_speed = fan_speed
+        if set_timer:
+            st.timer_state = timer > 0
+            st.timer = timer
+
+    def _handle(self, frame: Frame) -> None:
+        if frame.type == self.DEV_INFO_REQ:
+            info = struct.pack("<BIHH", 1, 0x8012, self.firmware_version, self.hardware_version) + bytes(16)
+            self._send(self.DEV_INFO_RSP, info)
+        elif frame.type == self.STATE_REQ:
+            self.state.tick(1)
+            self.send_state()
+        elif frame.type == self.STATE_SET:
+            (cmd_id,) = struct.unpack("<I", frame.data[:4])
+            payload = frame.data[4:]
+            # Повторный или нулевой cmd_id игнорируется прошивкой
+            if cmd_id == 0 or cmd_id == self.last_cmd_id:
+                self.ignored += 1
+                self.send_state()
+                return
+            self.last_cmd_id = cmd_id
+            # Немедленный ACK возвращает состояние еще до применения команды
+            self.send_state()
+            loop = asyncio.get_running_loop()
+            handle = loop.call_later(self.apply_delay, self._apply_set, payload)
+            self._apply_timers.append(handle)
+        else:
+            _LOGGER.debug("iq: unhandled frame %04X %s", frame.type, frame.data.hex("."))
+

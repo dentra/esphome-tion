@@ -140,6 +140,7 @@ tion:
     vport_id: vport_iq
     update_interval: $tion_update_interval
     state_timeout: $tion_state_timeout
+    restore_state: true
     presets:
       sleep: { fan_speed: 1 }
       smart: { auto: true }

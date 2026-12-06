@@ -14,14 +14,14 @@ from pathlib import Path
 import pytest
 from aioesphomeapi import APIClient, EntityInfo, EntityState
 
-from emu import PtyPort, Tion3sUart, Tion4sUart, TionLtUart, TionO2Uart
+from emu import Iq200Emulator, PtyPort, Tion3sUart, Tion4sUart, TionLtUart, TionO2Uart
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build.tmp"
 NODE_NAME = "tion-e2e"
 API_PORT = 6053
 # host uart port must be a two level path
-MODELS = ("4s", "3s", "lt", "o2")
+MODELS = ("4s", "3s", "lt", "o2", "iq")
 PORTS = {m: f"/tmp/tion-e2e-{m}" for m in MODELS}
 
 
@@ -84,9 +84,19 @@ class Device:
         self.emu3s = bench.emu3s
         self.emult = bench.emult
         self.emuo2 = bench.emuo2
+        self.emuiq = bench.emuiq
         self.entities: dict[str, EntityInfo] = {}
         # entity keys are unique only within a domain
         self.states: dict[tuple[str, int], EntityState] = {}
+        self.state_updates: dict[tuple[str, int], int] = {}
+
+    def on_state(self, st: EntityState) -> None:
+        k = (domain(st), st.key)
+        self.states[k] = st
+        self.state_updates[k] = self.state_updates.get(k, 0) + 1
+
+    def updates(self, eid: str) -> int:
+        return self.state_updates.get((eid.split(".")[0], self.key(eid)), 0)
 
     def entity(self, eid: str) -> EntityInfo:
         """Entity by id like "sensor.4s_fan_speed"."""
@@ -126,12 +136,19 @@ class Bench:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self.loop = asyncio.get_running_loop()
         self.ports = {m: PtyPort(PORTS[m]) for m in models}
-        emu_types = {"4s": Tion4sUart, "3s": Tion3sUart, "lt": TionLtUart, "o2": TionO2Uart}
+        emu_types = {
+            "4s": Tion4sUart,
+            "3s": Tion3sUart,
+            "lt": TionLtUart,
+            "o2": TionO2Uart,
+            "iq": Iq200Emulator,
+        }
         emus = {m: emu_types[m](port) for m, port in self.ports.items()}
         self.emu4s = emus.get("4s")
         self.emu3s = emus.get("3s")
         self.emult = emus.get("lt")
         self.emuo2 = emus.get("o2")
+        self.emuiq = emus.get("iq")
         self.emus = list(emus.values())
         for emu in self.emus:
             emu.attach(self.loop)
@@ -169,12 +186,13 @@ class Bench:
         self.device = dev
         entities, _ = await client.list_entities_services()
         dev.entities = {entity_id(e): e for e in entities}
-        client.subscribe_states(lambda st: dev.states.__setitem__((domain(st), st.key), st))
+        client.subscribe_states(dev.on_state)
         # commands are ignored until breezer state is received
         for m in self.models:
             await dev.wait_for(lambda: dev.value(f"text_sensor.{m}_firmware_version") not in (None, ""),
                                what=f"{m} state")
-            await dev.wait_for(lambda: dev.state(f"climate.{m}_climate") is not None, what=f"{m} climate")
+            main_entity = f"fan.{m}_fan" if m == "iq" else f"climate.{m}_climate"
+            await dev.wait_for(lambda: dev.state(main_entity) is not None, what=f"{m} main entity")
         return dev
 
     def _on_output(self) -> None:
