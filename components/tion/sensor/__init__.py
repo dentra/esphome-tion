@@ -8,6 +8,7 @@ from esphome.const import (
     CONF_STATE_CLASS,
     CONF_UNIT_OF_MEASUREMENT,
     DEVICE_CLASS_DURATION,
+    DEVICE_CLASS_PM25,
     DEVICE_CLASS_POWER,
     DEVICE_CLASS_TEMPERATURE,
     DEVICE_CLASS_VOLUME_FLOW_RATE,
@@ -18,6 +19,7 @@ from esphome.const import (
     UNIT_CUBIC_METER,
     UNIT_CUBIC_METER_PER_HOUR,
     UNIT_KILOWATT,
+    UNIT_MICROGRAMS_PER_CUBIC_METER,
     UNIT_PERCENT,
     UNIT_SECOND,
     UNIT_WATT,
@@ -170,6 +172,19 @@ PC = new_pc(
             CONF_DEVICE_CLASS: DEVICE_CLASS_DURATION,
             CONF_ICON: cgp.ICON_CLOCK_END,
             CONF_UNIT_OF_MEASUREMENT: UNIT_SECOND,
+            CONF_ACCURACY_DECIMALS: 0,
+        },
+        # Tion IQ only
+        "pm25": {
+            CONF_DEVICE_CLASS: DEVICE_CLASS_PM25,
+            CONF_STATE_CLASS: STATE_CLASS_MEASUREMENT,
+            CONF_UNIT_OF_MEASUREMENT: UNIT_MICROGRAMS_PER_CUBIC_METER,
+            CONF_ACCURACY_DECIMALS: 0,
+        },
+        # Tion IQ only, raw sensor value
+        "voc": {
+            CONF_STATE_CLASS: STATE_CLASS_MEASUREMENT,
+            CONF_ICON: "mdi:molecule",
             CONF_ACCURACY_DECIMALS: 0,
         },
         # aliases

@@ -20,6 +20,10 @@ PC = new_pc(
             CONF_ENTITY_CATEGORY: ENTITY_CATEGORY_DIAGNOSTIC,
             CONF_ICON: cgp.ICON_CHIP,
         },
+        # Tion IQ only, by PM2.5: good, medium or bad
+        "air_quality": {
+            CONF_ICON: cgp.ICON_AIR_FILTER,
+        },
         # aliases
         "hardware": "hardware_version",
         "firmware": "firmware_version",

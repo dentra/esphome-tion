@@ -14,16 +14,18 @@ common/esp32_temperature:
 common/web_server:
   comment: Web server support.
   enabled: {{ not is_prod }}
-{%- if type not in ['4s', '3s'] %}
+{%- if type not in ['4s', '3s', 'iq'] %}
 tion/temperature30c:
   comment: Unlock Tion 30°C heating.
   enabled: false
 {%- endif %}
+{%- if type != 'iq' %}
 tion/energy:
   comment: |-
     Additional {{ '' if type in ['4s', 'lt'] else 'virtual' }} energy sensor.
     !!! Be sure to uncomment mqtt.yaml if you use it with MQTT.
   enabled: {{ not is_prod }}
+{%- endif %}
 {# {%- if type == 'o2' and port == 'uart' %}
 tion/o2_proxy:
   comment: UART proxy support.
@@ -58,12 +60,14 @@ tion/3s_proxy:
   enabled: {{ not is_prod }}
 {%- endif %}
 
+{%- if type != 'iq' %}
 tion/auto_co2:
   comment: Enable automatic fan speed management with CO2 sensor.
   enabled: {{ not is_prod }}
 tion/auto_co2_config:
   comment: Enable additional entities to auto_co2 configuration.
   enabled: {{ not is_prod }}
+{%- endif %}
 
 {%- if port == "ble" %}
 {# esp-idf/4.4.7:
