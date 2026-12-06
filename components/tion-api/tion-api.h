@@ -38,6 +38,10 @@ struct TionTraits {
     bool supports_reset_filter : 1;
     // true means native zero speed support
     bool supports_kiv : 1;
+    // true means native auto mode, controlled by the device itself
+    bool supports_native_auto : 1;
+    // true means Tion IQ air purifier
+    bool is_iq : 1;
   };
 
   using ErrorsDecodePtr = std::add_pointer_t<std::string(uint32_t errors)>;
@@ -192,6 +196,12 @@ class TionStateCall {
   void set_sound_state(bool sound_state) { this->sound_state_ = sound_state; }
   void set_gate_position(TionGatePosition gate_position) { this->gate_position_ = gate_position; }
   void set_auto_state(bool auto_state) { this->auto_state_ = auto_state; }
+#ifdef TION_ENABLE_IQ
+  // Tion IQ: режим подсветки 0..3.
+  void set_led_mode(uint8_t led_mode) { this->led_mode_ = led_mode; }
+  // Tion IQ: блокировка кнопок.
+  void set_lock_state(bool lock_state) { this->lock_state_ = lock_state; }
+#endif
 
   const optional<uint8_t> &get_fan_speed() const { return this->fan_speed_; }
   const optional<bool> &get_power_state() const { return this->power_state_; }
@@ -201,6 +211,10 @@ class TionStateCall {
   const optional<bool> &get_led_state() const { return this->led_state_; }
   const optional<TionGatePosition> &get_gate_position() const { return this->gate_position_; }
   const optional<bool> &get_auto_state() const { return this->auto_state_; }
+#ifdef TION_ENABLE_IQ
+  const optional<uint8_t> &get_led_mode() const { return this->led_mode_; }
+  const optional<bool> &get_lock_state() const { return this->lock_state_; }
+#endif
 
   // additional helper.
   void set_gate_state(bool gate_state) {
@@ -224,6 +238,10 @@ class TionStateCall {
   optional<bool> led_state_;
   optional<TionGatePosition> gate_position_;
   optional<bool> auto_state_;
+#ifdef TION_ENABLE_IQ
+  optional<uint8_t> led_mode_;
+  optional<bool> lock_state_;
+#endif
 };
 
 #define TION_REPORT_EC(tag, code, msg) TION_LOGW(tag, "EC%02u: %s", err, msg);

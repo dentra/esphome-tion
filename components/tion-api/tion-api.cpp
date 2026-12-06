@@ -239,7 +239,8 @@ TionState TionApiBase::make_write_state_(TionStateCall *call) const {
   if (call->get_auto_state().has_value()) {
     const auto auto_state = *call->get_auto_state();
     if (cs.auto_state != auto_state) {
-      if (auto_state && !this->auto_is_valid()) {
+      // нативный авто-режим управляется самим устройством и не требует настройки
+      if (auto_state && !this->traits_.supports_native_auto && !this->auto_is_valid()) {
         TION_LOGW(TAG, "Auto is not configured properly");
         ns.auto_state = false;
       } else {
@@ -270,12 +271,15 @@ TionState TionApiBase::make_write_state_(TionStateCall *call) const {
       }
     } else if (fan_speed > this->traits_.max_fan_speed) {
       TION_LOGW(TAG, "Disallowed fan speed: %u", fan_speed);
-    } else if (cs.fan_speed != fan_speed) {
-      TION_LOGD(TAG, "New fan speed %u -> %u", cs.fan_speed, fan_speed);
-      ns.fan_speed = fan_speed;
-
-      if (!call->get_auto_state().value_or(false)) {
-        // если ручное переключение скорости, то выключаем авто-режим
+    } else {
+      if (cs.fan_speed != fan_speed) {
+        TION_LOGD(TAG, "New fan speed %u -> %u", cs.fan_speed, fan_speed);
+        ns.fan_speed = fan_speed;
+      }
+      // если ручное переключение скорости, то выключаем авто-режим,
+      // при нативном авто-режиме даже если скорость совпадает с выбранной устройством
+      if ((cs.fan_speed != fan_speed || this->traits_.supports_native_auto) &&
+          !call->get_auto_state().value_or(false)) {
         ns.auto_state = false;
       }
     }
@@ -431,6 +435,14 @@ void TionStateCall::dump() const {
   if (this->led_state_.has_value()) {
     TION_DUMP(TAG, "  led     : %s", ONOFF(*this->led_state_));
   }
+#ifdef TION_ENABLE_IQ
+  if (this->led_mode_.has_value()) {
+    TION_DUMP(TAG, "  led mode: %u", *this->led_mode_);
+  }
+  if (this->lock_state_.has_value()) {
+    TION_DUMP(TAG, "  lock    : %s", ONOFF(*this->lock_state_));
+  }
+#endif
 }
 
 void TionStateCall::perform() {
@@ -452,6 +464,10 @@ bool TionStateCall::has_changes() const {
          || this->led_state_.has_value()           //-//
          || this->gate_position_.has_value()       //-//
          || this->auto_state_.has_value()          //-//
+#ifdef TION_ENABLE_IQ
+         || this->led_mode_.has_value()    //-//
+         || this->lock_state_.has_value()  //-//
+#endif
       ;
 }
 
@@ -464,6 +480,10 @@ void TionStateCall::reset() {
   this->led_state_.reset();
   this->gate_position_.reset();
   this->auto_state_.reset();
+#ifdef TION_ENABLE_IQ
+  this->led_mode_.reset();
+  this->lock_state_.reset();
+#endif
 }
 
 TionApiBase::TionApiBase()
@@ -492,7 +512,10 @@ void TionApiBase::notify_state_(uint32_t request_id) {
     const auto fan_speed = this->state_.get_fan_speed();
     auto &boost = this->boost_save_;
     if (!boost.confirmed) {
-      if (fan_speed == boost.boost_fan_speed) {
+      // при нативном авто-режиме скорость буста может совпадать со скоростью авто до его выключения
+      const bool boost_active =
+          fan_speed == boost.boost_fan_speed && (!this->traits_.supports_native_auto || !this->state_.auto_state);
+      if (boost_active) {
         TION_LOGD(TAG, "Boost confirmed");
         boost.confirmed = true;
       } else if (tion::millis() - boost.request_time < this->boost_confirm_timeout_) {
@@ -506,8 +529,9 @@ void TionApiBase::notify_state_(uint32_t request_id) {
     }
 
     if (boost.confirmed) {
-      // если изменили скорость вентиляции или выключили бризер
-      if (fan_speed != boost.boost_fan_speed) {
+      // если изменили скорость вентиляции или выключили бризер,
+      // а также если включили нативный авто-режим, который сам управляет скоростью
+      if (fan_speed != boost.boost_fan_speed || (this->traits_.supports_native_auto && this->state_.auto_state)) {
         TION_LOGD(TAG, "Boost canceled by user action");
         // пересохраняем изменившиеся данные, для восстановления
         this->boost_save_state_();
@@ -653,7 +677,9 @@ void TionApiBase::boost_enable_(uint16_t boost_time, TionStateCall *call) {
   if (this->state_.max_fan_speed > 0 && target_fan_speed > this->state_.max_fan_speed) {
     target_fan_speed = this->state_.max_fan_speed;
   }
-  if (this->state_.get_fan_speed() == target_fan_speed) {
+  // нативный авто-режим может уже работать на скорости буста, но может ее и снизить
+  const bool native_auto = this->traits_.supports_native_auto && this->state_.auto_state;
+  if (this->state_.get_fan_speed() == target_fan_speed && !native_auto) {
     TION_LOGW(TAG, "Fan is already running at boost speed %u", target_fan_speed);
     return;
   }
@@ -671,8 +697,10 @@ void TionApiBase::boost_enable_(uint16_t boost_time, TionStateCall *call) {
   this->boost_preset_().data.to_call(call);
   call->set_fan_speed(target_fan_speed);
   this->boost_save_.boost_fan_speed = target_fan_speed;
-  // дополнительно оставим авто-режим в текущем положении
-  call->set_auto_state(this->state_.auto_state);
+  // дополнительно оставим авто-режим в текущем положении,
+  // нативный авто-режим выключаем, иначе устройство изменит скорость буста,
+  // по окончании буста он восстановится из сохраненного состояния
+  call->set_auto_state(this->traits_.supports_native_auto ? false : this->state_.auto_state);
 }
 
 void TionApiBase::boost_save_state_() { this->boost_save_.from_state(this->state_); }
@@ -929,7 +957,8 @@ void TionApiBase::auto_reset() {
 }
 
 bool TionApiBase::auto_update(uint16_t current, TionStateCall *call) {
-  if (!this->state_.auto_state) {
+  // нативным авто-режимом управляет само устройство
+  if (!this->state_.auto_state || this->traits_.supports_native_auto) {
     return false;
   }
 

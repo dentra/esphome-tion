@@ -111,6 +111,18 @@ static_assert(offsetof(tioniq_state_set_t, fan_speed) == 2, "Invalid tioniq_stat
 static_assert(offsetof(tioniq_state_set_t, timer) == 3, "Invalid tioniq_state_set_t::timer offset");
 static_assert(offsetof(tioniq_state_set_t, reserved) == 4, "Invalid tioniq_state_set_t::reserved offset");
 
+// Кадр состояния с идентификатором команды.
+// В ответе cmd_id - идентификатор последней принятой устройством команды изменения состояния.
+// NOLINTNEXTLINE(readability-identifier-naming)
+template<class T> struct tioniq_raw_frame_t {
+  uint32_t cmd_id;
+  T data;
+};
+
+static_assert(sizeof(tioniq_raw_frame_t<tioniq_state_t>) == 35, "Invalid tioniq_raw_frame_t<tioniq_state_t> size");
+static_assert(sizeof(tioniq_raw_frame_t<tioniq_state_set_t>) == 14,
+              "Invalid tioniq_raw_frame_t<tioniq_state_set_t> size");
+
 #pragma pack(pop)
 
 }  // namespace tion_iq
