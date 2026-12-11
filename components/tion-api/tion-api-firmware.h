@@ -46,7 +46,8 @@ enum {
 
 // Используется при ответе FRAME_TYPE_UPDATE_PREPARE_RSP.
 struct FirmwareVersions {
-  uint32_t device_type;
+  uint16_t device_type;
+  uint16_t device_subtype;
   uint16_t unknown1;  // always 0
   uint16_t hardware_version;
 };

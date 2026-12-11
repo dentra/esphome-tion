@@ -274,6 +274,7 @@ TionLtUartProtocol::read_frame_result_t TionLtUartProtocol::read_frame_(tion::Ti
         .data{
             .work_mode = tion::tion_dev_info_t::NORMAL,
             .device_type = tion::tion_dev_info_t::BRLT,
+            .device_subtype = tion::tion_dev_info_t::NONE,
             .firmware_version = static_cast<uint16_t>(std::strtoul(str, nullptr, 16)),
             .hardware_version = {},
             .reserved = {},

@@ -17,18 +17,31 @@ struct tion_dev_info_t {
     UPDATE = 2,
   } work_mode;
   // NOLINTNEXTLINE(readability-identifier-naming)
-  enum device_type_t : uint32_t {
-    // Tion IQ 200
-    IQ200 = 0x8001,
+  enum device_type_t : uint16_t {
     // Tion Lite
     BRLT = 0x8002,
     // Tion 4S
     BR4S = 0x8003,
+    // Tion IQ
+    IQ = 0x8004,
+    // Tion IQ 200, FW 0001
+    IQ200_FW0001 = 0x8012,
   } device_type;
+  // NOLINTNEXTLINE(readability-identifier-naming)
+  enum device_subtype_t : uint16_t {
+    // Бризеры и Tion IQ 200 FW 0001
+    NONE = 0x0000,
+    // Tion IQ 200
+    IQ200 = 0x0200,
+    // Tion IQ 400
+    IQ400 = 0x0400,
+  } device_subtype;
   uint16_t firmware_version;
   uint16_t hardware_version;
   uint8_t reserved[16];
 };
+
+static_assert(sizeof(tion_dev_info_t) == 25, "Invalid tion_dev_info_t size");
 
 // NOLINTNEXTLINE(readability-identifier-naming)
 template<size_t _AK> struct tion_state_counters_t {
