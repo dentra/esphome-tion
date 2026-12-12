@@ -132,6 +132,12 @@ jobs:
       - name: Generate fake secrets.yaml
         run: |
           echo -e "wifi_ssid: ssid\nwifi_password: password\nmqtt_broker: localhost\nmqtt_port: 1883" > ${{ env.BUILD_DIR }}/secrets.yaml
+      - name: Load IQ packages from the commit under test
+        if: github.event_name == 'pull_request' && matrix.type == 'iq'
+        run: |
+          config="$BUILD_DIR/tion-iq-${{ matrix.port }}.yaml"
+          sed -i -E "s|^    ref: next([[:space:]].*)?$|    ref: $GITHUB_SHA|" "$config"
+          grep -Fxq "    ref: $GITHUB_SHA" "$config"
       - name: Register problem matchers
         run: |
           echo "::add-matcher::.github/workflows/matchers/clang-tidy.json"
