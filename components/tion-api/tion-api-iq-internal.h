@@ -153,6 +153,27 @@ static_assert(offsetof(tioniq_state_set_t, fan_speed) == 2, "Invalid tioniq_stat
 static_assert(offsetof(tioniq_state_set_t, timer) == 3, "Invalid tioniq_state_set_t::timer offset");
 static_assert(offsetof(tioniq_state_set_t, reserved) == 4, "Invalid tioniq_state_set_t::reserved offset");
 
+// Кадр состояния с идентификатором команды.
+// В ответе cmd_id - идентификатор последней принятой устройством команды изменения состояния.
+// NOLINTNEXTLINE(readability-identifier-naming)
+template<class T> struct tioniq_raw_frame_t {
+  uint32_t cmd_id;
+  T data;
+};
+
+static_assert(sizeof(tioniq_raw_frame_t<tioniq_state_t>) == 35, "Invalid tioniq_raw_frame_t<tioniq_state_t> size");
+static_assert(sizeof(tioniq_raw_frame_t<tioniq_state_set_t>) == 12,
+              "Invalid tioniq_raw_frame_t<tioniq_state_set_t> size");
+
+// NOLINTNEXTLINE(readability-identifier-naming)
+struct tioniq_raw_state_set_req_t : tioniq_raw_frame_t<tioniq_state_set_t> {
+  tioniq_raw_state_set_req_t(uint32_t cmd_id, const tion::TionState &state, uint8_t led_state, bool lock_state,
+                             bool unknown0_7, bool ma_connected)
+      : tioniq_raw_frame_t{cmd_id, tioniq_state_set_t(state, led_state, lock_state, unknown0_7, ma_connected)} {}
+};
+
+static_assert(sizeof(tioniq_raw_state_set_req_t) == 12, "Invalid tioniq_raw_state_set_req_t size");
+
 #pragma pack(pop)
 
 }  // namespace tion_iq
