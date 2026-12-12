@@ -284,6 +284,11 @@ bool TionIqApi::send_state_(const TionState &state, [[maybe_unused]] const TionS
 }
 
 void TionIqApi::on_state_(uint32_t cmd_id, const tioniq_state_t &state) {
+  // В ответе на запись и при последующем опросе ожидаем cmd_id этой команды.
+  if (this->phase_ != Phase::IDLE && cmd_id != this->tx_cmd_id_) {
+    TION_LOGD(TAG, "Skip state[%" PRIu32 "], waiting for command[%" PRIu32 "]", cmd_id, this->tx_cmd_id_);
+    return;
+  }
   this->last_rx_cmd_id_ = cmd_id;
 
   switch (this->phase_) {
