@@ -606,15 +606,17 @@ TEST_CASE("iq ble: live command sequence") {
   auto frames = h.take_frames();
   REQUIRE(frames.size() == 1);
   CHECK(frames[0].type == FRAME_TYPE_STATE_SET);
-  CHECK(frames[0].as<tioniq_raw_frame_t<tioniq_state_set_t>>().cmd_id == 1620072193);
+  const auto night_id = frames[0].as<tioniq_raw_frame_t<tioniq_state_set_t>>().cmd_id;
+  CHECK(night_id == 1620072193);
   CHECK(test::to_bytes(frames[0].as<tioniq_raw_frame_t<tioniq_state_set_t>>().data) ==
         test::from_hex(TX_SET3_PAYLOAD));
 
-  h.receive_frame(RX_SET3_ACK);
+  // The capture skips command IDs between writes. Replay its payloads with the IDs sent by this API.
+  h.receive(state_response(state_payload(RX_SET3_ACK), night_id));
   CHECK(h.notified == 3);
   REQUIRE(h.run_deferred() == std::vector<uint32_t>{TionIqApi::CONFIRM_DELAY});
   CHECK(h.take_packets() == test::hex(TX_STATE_REQ));
-  h.receive_frame(RX_SET3_CONFIRM);
+  h.receive(state_response(state_payload(RX_SET3_CONFIRM), night_id));
   CHECK(h.notified == 4);
   CHECK(h.api.get_state().fan_speed == 1);
   CHECK_FALSE(h.api.get_state().auto_state);
@@ -629,15 +631,16 @@ TEST_CASE("iq ble: live command sequence") {
   }
   frames = h.take_frames();
   REQUIRE(frames.size() == 1);
-  CHECK(frames[0].as<tioniq_raw_frame_t<tioniq_state_set_t>>().cmd_id == 1620072195);
+  const auto standby_id = frames[0].as<tioniq_raw_frame_t<tioniq_state_set_t>>().cmd_id;
+  CHECK(standby_id == night_id + 1);
   CHECK(test::to_bytes(frames[0].as<tioniq_raw_frame_t<tioniq_state_set_t>>().data) ==
         test::from_hex(TX_STANDBY_PAYLOAD));
 
-  h.receive_frame(RX_STANDBY_ACK);
+  h.receive(state_response(state_payload(RX_STANDBY_ACK), standby_id));
   CHECK(h.api.get_state().power_state);
   REQUIRE(h.run_deferred() == std::vector<uint32_t>{TionIqApi::CONFIRM_DELAY});
   CHECK(h.take_packets() == test::hex(TX_STATE_REQ));
-  h.receive_frame(RX_STANDBY_CONFIRM);
+  h.receive(state_response(state_payload(RX_STANDBY_CONFIRM), standby_id));
   CHECK(h.notified == 5);
   CHECK_FALSE(h.api.get_state().power_state);
   CHECK(h.api.get_state().get_fan_speed() == 0);
@@ -871,7 +874,7 @@ TEST_CASE("iq ble: cmd_id") {
   }
 }
 
-TEST_CASE("iq ble: lost immediate response") {
+TEST_CASE("iq ble: only a matching cmd_id can replace a lost ACK or confirm a write") {
   IqHarness h;
   h.receive_frame(RX_STATE);
   TionStateCall call(&h.api);
@@ -879,14 +882,26 @@ TEST_CASE("iq ble: lost immediate response") {
   call.perform();
   h.take_packets();
 
-  // periodic state request answered with the previous cmd_id is handled as the immediate response
+  // A stale poll cannot acknowledge the new command.
   h.receive_frame(RX_STATE);
+  CHECK(h.notified == 1);
+  CHECK(h.deferred.empty());
+  CHECK(h.api.is_busy());
+
+  // A later poll with the new cmd_id can replace the missing ACK.
+  h.receive_frame(RX_SET1_CONFIRM);
   CHECK(h.notified == 1);
   REQUIRE(h.run_deferred() == std::vector<uint32_t>{TionIqApi::CONFIRM_DELAY});
   CHECK(h.take_packets() == test::hex(TX_STATE_REQ));
+  // Neither an old response nor a different client's command can finish the pending write.
+  h.receive_frame(RX_STATE);
+  h.receive_frame(RX_STATE2);
+  CHECK(h.notified == 1);
+  CHECK(h.api.is_busy());
   h.receive_frame(RX_SET1_CONFIRM);
   CHECK(h.notified == 2);
   CHECK_FALSE(h.api.is_busy());
+  CHECK(h.api.get_state().fan_speed == 3);
 }
 
 TEST_CASE("iq ble: changes during command are merged") {
@@ -1004,6 +1019,47 @@ TEST_CASE("iq ble: wake up from standby") {
     CHECK(h.api.get_state().auto_state);
     CHECK(h.api.get_state().fan_speed == 6);
   }
+}
+
+TEST_CASE("iq ble: power-only cycle restores native auto on FW 0001") {
+  // Live IQ 200 frames. Both SET packets carry ma_auto=0. Only the confirmed ON state restores it.
+  IqHarness h;
+  h.receive_frame("2f 00 3a 5e 31 32 01 00 00 00 01 00 00 00 8f 14 06 01 00 00 80 00 00 26 f5 0b 04 58 5b "
+                  "46 03 52 10 ea 00 52 10 ea 00 fe 1a 00 00 00 00 d2 62");
+  REQUIRE(h.api.get_state().power_state);
+  REQUIRE(h.api.get_state().auto_state);
+
+  TionStateCall off(&h.api);
+  off.set_power_state(false);
+  off.perform();
+  const char *const tx_off = "18 00 3a ad 30 32 01 00 00 00 02 00 00 00 8e 00 01 00 00 00 00 00 6f 2f";
+  CHECK(h.take_packets() == packets_hex(ble_packets(tx_off)));
+  h.receive_frame("2f 00 3a 9a 31 32 01 00 00 00 02 00 00 00 8f 14 06 01 00 00 80 00 00 26 f5 0b 04 58 5b "
+                  "46 03 52 10 ea 00 52 10 ea 00 fe 1a 00 00 00 00 f7 e5");
+  REQUIRE(h.run_deferred() == std::vector<uint32_t>{TionIqApi::CONFIRM_DELAY});
+  CHECK(h.take_packets() == test::hex(TX_STATE_REQ));
+  h.receive_frame("2f 00 3a 29 31 32 01 00 00 00 02 00 00 00 82 10 06 00 00 00 80 00 00 26 f5 0b 04 58 5b "
+                  "46 03 52 10 ea 00 52 10 ea 00 fe 1a 00 00 00 00 db fa");
+  REQUIRE_FALSE(h.api.get_state().power_state);
+  REQUIRE_FALSE(h.api.get_state().auto_state);
+
+  TionStateCall on(&h.api);
+  on.set_power_state(true);
+  on.perform();
+  const char *const tx_on = "18 00 3a ad 30 32 01 00 00 00 03 00 00 00 83 00 01 00 00 00 00 00 3a 3e";
+  CHECK(h.take_packets() == packets_hex(ble_packets(tx_on)));
+  h.receive_frame("2f 00 3a 65 31 32 01 00 00 00 03 00 00 00 82 10 06 00 00 00 80 00 00 26 f5 0b 04 58 5b "
+                  "46 03 52 10 ea 00 52 10 ea 00 fe 1a 00 00 00 00 53 0c");
+  CHECK_FALSE(h.api.get_state().auto_state);
+  REQUIRE(h.run_deferred() == std::vector<uint32_t>{TionIqApi::CONFIRM_DELAY});
+  CHECK(h.take_packets() == test::hex(TX_STATE_REQ));
+  h.receive_frame("2f 00 3a f4 31 32 01 00 00 00 03 00 00 00 8f 14 06 01 00 00 80 00 00 27 f5 0b 04 58 5b "
+                  "46 03 52 10 ea 00 52 10 ea 00 fe 1a 00 00 00 00 c6 15");
+  CHECK(h.api.get_state().power_state);
+  CHECK(h.api.get_state().auto_state);
+  CHECK_FALSE(h.api.is_busy());
+  CHECK(h.notified == 3);
+  CHECK(h.take_packets().empty());
 }
 
 TEST_CASE("iq ble: power on after start in standby") {
@@ -1149,11 +1205,18 @@ TEST_CASE("iq ble: failed wake does not loop") {
   CHECK(frames[0].as<tioniq_raw_frame_t<tioniq_state_set_t>>().data.power_state);
   CHECK(h.api.is_busy());
 
-  // ACK arrives, then confirmation shows device remained powered off
+  // A stale response must not start the second step of the wake sequence.
   h.receive_frame(RX_STANDBY_CONFIRM);
+  CHECK(h.deferred.empty());
+  CHECK(h.api.is_busy());
+
+  // ACK arrives, then a matching confirmation shows the device remained powered off.
+  const auto wake_id = frames[0].as<tioniq_raw_frame_t<tioniq_state_set_t>>().cmd_id;
+  const auto still_off = state_response(state_payload(RX_STANDBY_CONFIRM), wake_id);
+  h.receive(still_off);
   REQUIRE(h.run_deferred() == std::vector<uint32_t>{TionIqApi::WAKE_DELAY});
   CHECK(h.take_packets() == test::hex(TX_STATE_REQ));
-  h.receive_frame(RX_STANDBY_CONFIRM);
+  h.receive(still_off);
 
   CHECK_FALSE(h.api.is_busy());
   CHECK(h.take_frames().empty());
@@ -1192,7 +1255,12 @@ TEST_CASE("iq ble: command timeout resets busy state") {
     REQUIRE(h.api.is_busy());
     CHECK(has_timer);
     CHECK(timer.timeout == 3000);
-    h.take_packets();
+    const auto frames = h.take_frames();
+    REQUIRE(frames.size() == 1);
+    const auto id = frames[0].as<tioniq_raw_frame_t<tioniq_state_set_t>>().cmd_id;
+    // An unrelated cmd_id must not change the timeout or the ID of the next write.
+    h.receive_frame(RX_STATE2);
+    REQUIRE(timer.timeout == 3000);
 
     fire_timer();
     CHECK_FALSE(h.api.is_busy());
@@ -1201,7 +1269,9 @@ TEST_CASE("iq ble: command timeout resets busy state") {
     TionStateCall next(&h.api);
     next.set_fan_speed(4);
     next.perform();
-    CHECK(h.take_frames().size() == 1);
+    const auto next_frames = h.take_frames();
+    REQUIRE(next_frames.size() == 1);
+    CHECK(next_frames[0].as<tioniq_raw_frame_t<tioniq_state_set_t>>().cmd_id == id + 1);
   }
 
   SUBCASE("lost ACK in WAKE drops pending") {
