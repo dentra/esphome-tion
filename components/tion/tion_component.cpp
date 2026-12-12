@@ -111,8 +111,8 @@ void TionApiComponent::save_state_() {
   if (data.auto_state > 0) {
     // не пишем во флеш при изменении скорости вентиляции
     data.fan_speed = -1;
-    // так же при вкл/выкл
-    if (this->api()->get_auto_min_fan_speed() == 0) {
+    // так же при вкл/выкл, кроме нативного авто-режима, который не выключает устройство
+    if (this->api()->get_auto_min_fan_speed() == 0 && !this->traits().supports_native_auto) {
       data.power_state = -1;
     }
   }

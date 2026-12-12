@@ -1,0 +1,6 @@
+substitutions:
+  tion_package_not_included: "false"
+  tion:
+    type: iq
+    model: IQ
+  baud_rate: "115200"

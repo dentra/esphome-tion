@@ -49,8 +49,15 @@ void TionFan::control(const fan::FanCall &call) {
 
   if (call.get_speed().has_value()) {
     const auto fan_speed = *call.get_speed();
-    TION_C_LOGD(TAG, "Set speed: %u", fan_speed);
-    tion->set_fan_speed(fan_speed);
+    // FanCall adds max speed on turn on when the current speed is 0 (e.g. Tion IQ was in standby on boot).
+    // Device with native auto restores its mode and speed on turn on, any speed would disable native auto.
+    if (this->parent_->traits().supports_native_auto && !this->state && this->speed == 0 &&
+        call.get_state().value_or(false)) {
+      TION_C_LOGD(TAG, "Skip speed %u on turn on", fan_speed);
+    } else {
+      TION_C_LOGD(TAG, "Set speed: %u", fan_speed);
+      tion->set_fan_speed(fan_speed);
+    }
   }
 
   tion->perform();

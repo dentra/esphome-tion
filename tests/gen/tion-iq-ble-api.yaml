@@ -1,0 +1,217 @@
+substitutions:
+  ## Tion mac address. Setup yours.
+  tion_mac_address: 00:00:00:00:00:00
+  ## Name of the node. Don't use underscores!
+  ## https://esphome.io/guides/faq.html#why-shouldn-t-i-use-underscores-in-my-device-name
+  node_name: test-iq-ble-api
+  
+  ## Name for the main entity and prefix for all others.
+  friendly_name: $node_name
+
+  ## WiFi settings.
+  wifi_ssid: !secret wifi_ssid
+  wifi_password: !secret wifi_password
+  ## WiFi Access Point password.
+  wifi_ap_password: tion-0123-iq
+  project_source: ../../components
+
+  vport_source_refresh: 0s
+  project_source_refresh: 0s
+
+packages:
+  common/wifi_signal: !include ../../packages/common/wifi_signal.yaml
+  common/rssi_signal: !include ../../packages/common/rssi_signal.yaml
+  common/uptime: !include ../../packages/common/uptime.yaml
+  common/restart: !include ../../packages/common/restart.yaml
+  common/esp32_temperature: !include ../../packages/common/esp32_temperature.yaml
+  common/web_server: !include ../../packages/common/web_server.yaml
+  base: !include ../../packages/base.yaml
+  esp32_ble: !include ../../packages/esp32_ble.yaml
+  tion/persistent: !include ../../packages/tion/persistent.yaml
+  common/ble_connect: !include ../../packages/common/ble_connect.yaml
+  # mqtt: !include ../../packages/mqtt.yaml
+  # spruthub: !include ../../packages/spruthub.yaml
+  # board/lilygo: !include ../../packages/board/lilygo.yaml
+  # board/seeed_c6: !include ../../packages/board/seeed_c6.yaml
+  # debug: !include ../../packages/debug.yaml
+  tion/iq: !include ../../packages/tion/iq.yaml
+
+## Uncomment to enable MQTT connection and remove api section.
+## Do not forget to uncomment mqtt.yaml or if you plan to use SprutHub spruthub.yaml package above.
+# mqtt:
+#    broker: !secret mqtt_broker
+#    port: !secret mqtt_port
+#   username: !secret mqtt_username
+#   password: !secret mqtt_password
+
+## Enable Home Assistant API connection.
+## It is strongly recommended to remove if you use MQTT!!!
+api:
+  ## Uncomment next line if you do not use Home Assistant.
+  #reboot_timeout: 0s
+
+## WiFi access point configuration.
+wifi:
+  ## Comment next 2 lines to enable manual WiFi configuration via access point.
+  ssid: $wifi_ssid
+  password: $wifi_password
+  ## Comment next 2 lines to set access point without password.
+  ap:
+    password: $wifi_ap_password
+  ## To completely remove access point remove previous two lines and uncomment next one.
+  #ap: !remove
+
+## Virtual port configuration.
+vport:
+  - platform: tion_iq_ble
+    id: tion_ble_vport
+    ble_client_id: tion_ble_client
+    ## Optional, Do not disconnect after receiving state. Default: false.
+    ## You can enable persistent.yaml package to control it at runtime.
+    persistent_connection: False
+    ## Optional, Allow to disable other BLE device scanning when breezer is already connected. Default: false.
+    # disable_scan: False
+    ## Optional, Interval between sending commands. Set to 0ms to send one command per loop.
+    # command_interval: 100ms
+    ## Optional, Command queue size. Default: 10.
+    # command_queue_size: 16
+    ## Optional, BLE connection waiting time. Default: 3s.
+    connection_timeout: 5s
+
+## Main component configuration.
+## See detailed description and additional parameters at CONFIGURATION.md
+tion:
+  type: iq
+  id: tion_api
+  ## Optional, use vport_id with multiple devices.
+  vport_id: tion_ble_vport
+  ## Optional, How often query device state. Default: 60s.
+  update_interval: 60s
+  ## Optional, Timeout to combine update operations. Default: 200ms.
+  batch_timeout: 200ms
+  ## Optional, Timeout to enable state problem sensor. Must be less than update_interval. Default: 3s.
+  state_timeout: 30s
+  ## Optional, Updates sensor values on any state response or only if they have been changed. Default: false.
+  force_update: False
+  ## Optional, Periodically saves current state and restores it of power loss. Default: false.
+  restore_state: True
+  ##
+  ## Optional, Enable presets. Default: <empty> (no presets)
+  ## You can define any number of presets with any name.
+  ## Preset configuration:
+  ##  name_of_your_preset:
+  ##    power: True             # Optional, Boolean, default: True.
+  ##    fan_speed: 1            # Optional, Integer, range 0-6, default: None.
+  ##    auto: None              # Optional, Boolean, default: None.
+  ## Uncomment next 3 lines to enable example presets.
+  # presets:
+  #   sleep: { fan_speed: 1 }
+  #   smart: { auto: True }
+
+################################################################################
+##
+## Next sections set are only example configuration.
+##
+## In most cases it is enough, but if you prefer to customize please refer to
+## CONFIGURATION.md for full set of available entities and options.
+##
+################################################################################
+
+## Main control entity. Tion IQ is an air purifier and has no climate entity.
+fan:
+  - platform: tion
+    id: tion_fan
+    name: Fan
+
+sensor:
+  ## PM2.5 concentration, µg/m³. Unknown while the sensor is warming up.
+  - platform: tion
+    id: tion_pm25
+    type: pm25
+    name: PM2.5
+  ## Filter time left counter.
+  - platform: tion
+    id: tion_filter_time_left_days
+    type: filter_time_left_days
+    name: Filter Time Left
+  ## Boost time left sensor.
+  - platform: tion
+    id: tion_boost_time_left
+    type: boost_time_left
+    name: Boost Time Left
+
+switch:
+  ## Native auto mode, fan speed is controlled by the device by PM2.5.
+  - platform: tion
+    id: tion_auto
+    type: auto
+    name: Auto
+  ## Buzzer control switch.
+  - platform: tion
+    id: tion_buzzer
+    type: sound
+    name: Buzzer
+  ## Child lock of the device buttons.
+  - platform: tion
+    id: tion_lock
+    type: lock
+    name: Child Lock
+  ## Boost/Turbo switch.
+  - platform: tion
+    id: tion_boost
+    type: boost
+    name: Boost
+
+select:
+  ## Panel light mode: Off, Night, Evening, Day.
+  - platform: tion
+    id: tion_led_mode
+    type: led_mode
+    name: Light
+
+number:
+  ## Configure boost time.
+  - platform: tion
+    id: tion_boost_time
+    type: boost_time
+    name: Boost Time
+    initial_value: 20min
+    restore_value: True
+
+binary_sensor:
+  ## Informs about state receiving problem from the device.
+  - platform: tion
+    id: tion_state_problem
+    type: state
+    name: State Problem
+  ## Filter warning state.
+  - platform: tion
+    id: tion_filter_worn_out
+    type: filter
+    name: Filter Worn Out
+  ## BioSafety indicator state.
+  - platform: tion
+    id: tion_biosafety
+    type: biosafety
+    name: BioSafety
+
+button:
+  ## Reset filter time left counter.
+  - platform: tion
+    id: tion_reset_filter
+    type: reset_filter
+    name: Reset Filter
+    confirm:
+      name: Reset Filter Confirm
+
+text_sensor:
+  ## Tion firmware version.
+  - platform: tion
+    id: tion_firmware_version
+    type: firmware_version
+    name: Version
+  ## Air quality by PM2.5: good, medium or bad.
+  - platform: tion
+    id: tion_air_quality
+    type: air_quality
+    name: Air Quality

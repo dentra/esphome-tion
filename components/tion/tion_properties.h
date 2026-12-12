@@ -8,6 +8,9 @@
 #include "esphome/core/helpers.h"
 
 #include "../tion-api/tion-api.h"
+#ifdef TION_ENABLE_IQ
+#include "../tion-api/tion-api-iq.h"
+#endif
 #include "tion_component.h"
 
 namespace esphome {
@@ -18,6 +21,16 @@ using dentra::tion::TionState;
 using dentra::tion::TionTraits;
 using dentra::tion::TionGatePosition;
 using dentra::tion::TionStateCall;
+
+#ifdef TION_ENABLE_IQ
+namespace iq {
+// Вызывается только для компонента с traits().is_iq, проверяется в is_supported сущностей.
+inline dentra::tion_iq::TionIqApi *api(TionApiComponent *c) {
+  return static_cast<dentra::tion_iq::TionIqApi *>(c->api());
+}
+inline bool is_supported(TionApiComponent *c) { return c->traits().is_iq; }
+}  // namespace iq
+#endif
 
 template<typename C> class Controller {
   constexpr static const auto *TAG = "tion_properties";
@@ -179,6 +192,8 @@ struct Power {
 };
 
 struct Heater {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().is_iq; }
+
   static const char *get_icon(TionApiComponent *c) {
     return c->state().heater_state ? "mdi:radiator" : "mdi:radiator-off";
   }
@@ -213,10 +228,15 @@ struct Filter {
 };
 
 struct GateError {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().is_iq; }
+
   static bool get(const TionState &state) { return state.gate_error_state; }
 };
 
 struct Gate {
+  // O2 and Lite report gate state via gate_position without supports_gate_position_change
+  static bool is_supported(TionApiComponent *c) { return !c->traits().is_iq; }
+
   static const char *get_icon(TionApiComponent *c) {
     if (c->traits().supports_gate_position_change_mixed && c->state().gate_position == TionGatePosition::MIXED) {
       return "mdi:valve";
@@ -228,6 +248,8 @@ struct Gate {
 };
 
 struct Heating {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().is_iq; }
+
   static const char *get_icon(TionApiComponent *c) { return Heater::get_icon(c); }
 
   static bool get(TionApiComponent *c, const TionState &state) { return state.is_heating(c->traits()); }
@@ -244,6 +266,14 @@ struct Boost {
 struct State {
   static bool get(TionApiComponent *c) { return !c->has_state(); }
 };
+
+#ifdef TION_ENABLE_IQ
+struct Biosafety {
+  static bool is_supported(TionApiComponent *c) { return iq::is_supported(c); }
+
+  static bool get(TionApiComponent *c, const TionState & /*state*/) { return iq::api(c)->get_biosafety(); }
+};
+#endif
 
 }  // namespace binary_sensor
 
@@ -283,6 +313,15 @@ struct Boost : public binary_sensor::Boost {
   static void set(TionApiComponent *c, bool state) { c->boost_enable(state); }
 };
 
+#ifdef TION_ENABLE_IQ
+struct Lock {
+  static bool is_supported(TionApiComponent *c) { return iq::is_supported(c); }
+
+  static bool get(TionApiComponent *c, const TionState & /*state*/) { return iq::api(c)->get_lock_state(); }
+  static void set(TionApiComponent *c, TionStateCall *call, bool state) { call->set_lock_state(state); }
+};
+#endif
+
 }  // namespace switch_
 
 namespace sensor {
@@ -317,18 +356,26 @@ struct MaxFanSpeed {
 };
 
 struct OutdoorTemperature {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().is_iq; }
+
   static int8_t get(const TionState &state) { return state.outdoor_temperature; }
 };
 
 struct CurrentTemperature {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().is_iq; }
+
   static int8_t get(const TionState &state) { return state.current_temperature; }
 };
 
 struct TargetTemperature {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().is_iq; }
+
   static constexpr int8_t get(const TionState &state) { return state.target_temperature; }
 };
 
 struct Productivity {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().is_iq; }
+
   static uint8_t get(const TionState &state) { return state.productivity; }
 };
 
@@ -339,6 +386,8 @@ struct HeaterVar {
 };
 
 struct HeaterPower {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().is_iq; }
+
   static float get(TionApiComponent *c, const TionState &state) { return state.get_heater_power(c->traits()); }
 };
 
@@ -407,16 +456,34 @@ struct BoostTimeLeft {
 };
 
 struct FanPower {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().is_iq; }
+
   static float get(TionApiComponent *c, const TionState &state) {
     return c->traits().get_max_fan_power(state.power_state ? state.fan_speed : 0);
   }
 };
 
 struct Power {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().is_iq; }
+
   static float get(TionApiComponent *c, const TionState &state) {
     return (FanPower::get(c, state) + HeaterPower::get(c, state)) * 0.001;
   }
 };
+
+#ifdef TION_ENABLE_IQ
+struct Pm25 {
+  static bool is_supported(TionApiComponent *c) { return iq::is_supported(c); }
+
+  static float get(TionApiComponent *c, const TionState & /*state*/) { return iq::api(c)->get_pm25(); }
+};
+
+struct Voc {
+  static bool is_supported(TionApiComponent *c) { return iq::is_supported(c); }
+
+  static float get(TionApiComponent *c, const TionState & /*state*/) { return iq::api(c)->get_voc(); }
+};
+#endif
 
 }  // namespace sensor
 
@@ -448,6 +515,7 @@ struct FanSpeed : public sensor::FanSpeed {
 };
 
 struct AutoMinFanSpeed {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().supports_native_auto; }
   static uint8_t get(TionApiComponent *c) { return c->api()->get_auto_min_fan_speed(); }
   static void set(TionApiComponent *c, uint8_t state) { c->api()->set_auto_min_fan_speed(state); }
   static constexpr uint8_t get_min(TionApiComponent *c) { return 0; }
@@ -455,6 +523,7 @@ struct AutoMinFanSpeed {
 };
 
 struct AutoMaxFanSpeed {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().supports_native_auto; }
   static uint8_t get(TionApiComponent *c) { return c->api()->get_auto_max_fan_speed(); }
   static void set(TionApiComponent *c, uint8_t state) { c->api()->set_auto_max_fan_speed(state); }
   static constexpr uint8_t get_min(TionApiComponent *c) { return 1; }
@@ -462,6 +531,7 @@ struct AutoMaxFanSpeed {
 };
 
 struct AutoSetpoint {
+  static bool is_supported(TionApiComponent *c) { return !c->traits().supports_native_auto; }
   static uint16_t get(TionApiComponent *c) { return c->api()->get_auto_setpoint(); }
   static void set(TionApiComponent *c, uint16_t state) { c->api()->set_auto_setpoint(state); }
   static constexpr uint16_t get_min(TionApiComponent *c) { return TION_AUTO_MIN_SETPOINT; }
@@ -526,6 +596,14 @@ struct HardwareVersion {
     return str_snprintf("%04X", 4, state.hardware_version);
   }
 };
+
+#ifdef TION_ENABLE_IQ
+struct AirQuality {
+  static bool is_supported(TionApiComponent *c) { return iq::is_supported(c); }
+
+  static std::string get(TionApiComponent *c, const TionState & /*state*/) { return iq::api(c)->get_air_quality(); }
+};
+#endif
 
 }  // namespace text_sensor
 
@@ -599,6 +677,42 @@ struct FanSpeed {
     }
   }
 };
+
+#ifdef TION_ENABLE_IQ
+struct LedMode {
+  // индекс соответствует режиму подсветки 0..3
+  constexpr static const auto LED_MODE_LABELS = {"Off", "Night", "Evening", "Day"};
+
+  static FixedVector<const char *> get_options(TionApiComponent *c) {
+    if (!iq::is_supported(c)) {
+      return {};
+    }
+    FixedVector<const char *> result;
+    result.init(LED_MODE_LABELS.size());
+    for (auto &&label : LED_MODE_LABELS) {
+      result.push_back(label);
+    }
+    return result;
+  }
+  static const char *get(TionApiComponent *c) {
+    const auto led_mode = iq::api(c)->get_led_mode();
+    if (led_mode < LED_MODE_LABELS.size()) {
+      return *(LED_MODE_LABELS.begin() + led_mode);
+    }
+    return {};
+  }
+  static void set(TionApiComponent *c, TionStateCall *call, const std::string &value) {
+    uint8_t led_mode = 0;
+    for (auto &&label : LED_MODE_LABELS) {
+      if (value == label) {
+        call->set_led_mode(led_mode);
+        break;
+      }
+      led_mode++;
+    }
+  }
+};
+#endif
 
 }  // namespace select
 

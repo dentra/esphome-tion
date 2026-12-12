@@ -18,6 +18,11 @@ PC = new_pc(
         "fan_speed": {
             CONF_ICON: cgp.ICON_FAN,
         },
+        # Tion IQ only
+        "led_mode": {
+            CONF_ENTITY_CATEGORY: ENTITY_CATEGORY_CONFIG,
+            CONF_ICON: cgp.ICON_LED_OUTLINE,
+        },
         # aliases
         "gate_position": "air_intake",
         "fan": "fan_speed",
