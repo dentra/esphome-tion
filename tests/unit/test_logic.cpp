@@ -98,6 +98,24 @@ class Breezer4s {
   }
 };
 
+/// Настраивает программный авто-режим и включает его.
+void enable_auto(Breezer4s &b) {
+  b.api().set_auto_setpoint(700);
+  b.api().set_auto_min_fan_speed(1);
+  b.api().set_auto_max_fan_speed(4);
+  REQUIRE(b.api().auto_is_valid());
+  b.call([](auto &c) { c.set_auto_state(true); });
+  b.process();
+  REQUIRE(b.api().get_state().auto_state);
+}
+
+/// Выключает бризер вручную из авто-режима.
+void manual_power_off(Breezer4s &b) {
+  b.call([](auto &c) { c.set_power_state(false); });
+  b.process();
+  REQUIRE_FALSE(b.api().get_state().auto_state);
+}
+
 }  // namespace
 
 TEST_CASE("presets: activate and modify") {
@@ -769,4 +787,116 @@ TEST_CASE("preset: from_state initializes all bytes") {
 
   CHECK(a.work_time == 0);
   CHECK(std::memcmp(&a, &b, sizeof(a)) == 0);
+}
+
+TEST_CASE("auto: restored after manual power off and on") {
+  Breezer4s b;
+  enable_auto(b);
+  manual_power_off(b);
+  CHECK_FALSE(!!b.st.power_state);
+  CHECK_FALSE(!!b.st.ma_connected);
+
+  b.call([](auto &c) { c.set_power_state(true); });
+  b.process();
+  CHECK(!!b.st.power_state);
+  CHECK(b.api().get_state().auto_state);
+  CHECK(!!b.st.ma_connected);
+}
+
+TEST_CASE("auto: not restored when power on has explicit fan speed") {
+  Breezer4s b;
+  enable_auto(b);
+  manual_power_off(b);
+
+  b.call([](auto &c) {
+    c.set_power_state(true);
+    c.set_fan_speed(3);
+  });
+  b.process();
+  CHECK(!!b.st.power_state);
+  CHECK(b.st.fan_speed == 3);
+  CHECK_FALSE(b.api().get_state().auto_state);
+  CHECK_FALSE(!!b.st.ma_connected);
+}
+
+TEST_CASE("auto: not restored after explicit auto off while power is off") {
+  Breezer4s b;
+  enable_auto(b);
+  manual_power_off(b);
+  b.call([](auto &c) { c.set_auto_state(false); });
+  b.process();
+
+  b.call([](auto &c) { c.set_power_state(true); });
+  b.process();
+  CHECK(!!b.st.power_state);
+  CHECK_FALSE(b.api().get_state().auto_state);
+  CHECK_FALSE(!!b.st.ma_connected);
+}
+
+TEST_CASE("auto: restored after other commands while power is off") {
+  Breezer4s b;
+  enable_auto(b);
+  manual_power_off(b);
+  b.call([](auto &c) { c.set_target_temperature(20); });
+  b.process();
+
+  b.call([](auto &c) { c.set_power_state(true); });
+  b.process();
+  CHECK(!!b.st.power_state);
+  CHECK(b.st.target_temperature == 20);
+  CHECK(b.api().get_state().auto_state);
+  CHECK(!!b.st.ma_connected);
+}
+
+TEST_CASE("auto: not restored after auto was disabled before power off") {
+  Breezer4s b;
+  enable_auto(b);
+  b.call([](auto &c) { c.set_auto_state(false); });
+  b.process();
+  manual_power_off(b);
+
+  b.call([](auto &c) { c.set_power_state(true); });
+  b.process();
+  CHECK(!!b.st.power_state);
+  CHECK_FALSE(b.api().get_state().auto_state);
+  CHECK_FALSE(!!b.st.ma_connected);
+}
+
+TEST_CASE("auto: not restored after power on not from firmware") {
+  Breezer4s b;
+  enable_auto(b);
+  manual_power_off(b);
+
+  // внешнее включение на числовой скорости
+  b.st.power_state = true;
+  b.st.ma_connected = false;
+  b.st.fan_speed = 3;
+  b.respond(1);
+  b.process();
+
+  b.call([](auto &c) { c.set_power_state(false); });
+  b.process();
+  b.call([](auto &c) { c.set_power_state(true); });
+  b.process();
+  CHECK(!!b.st.power_state);
+  CHECK_FALSE(b.api().get_state().auto_state);
+  CHECK_FALSE(!!b.st.ma_connected);
+}
+
+TEST_CASE("auto: restored when another command arrives before power off response") {
+  Breezer4s b;
+  enable_auto(b);
+
+  b.call([](auto &c) { c.set_power_state(false); });
+  const auto off = b.take_set();
+  // еще одна команда до ответа бризера
+  b.call([](auto &c) { c.set_target_temperature(20); });
+  b.take_set();
+
+  b.apply(off.as<tion4s_raw_frame_t<tion4s_state_set_t>>());
+  b.call([](auto &c) { c.set_power_state(true); });
+  b.process();
+  CHECK(!!b.st.power_state);
+  CHECK(b.api().get_state().auto_state);
+  CHECK(!!b.st.ma_connected);
 }

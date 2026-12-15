@@ -230,13 +230,26 @@ class PresetDataStr {
 
 }  // namespace
 
-TionState TionApiBase::make_write_state_(TionStateCall *call) const {
+TionState TionApiBase::make_write_state_(TionStateCall *call) {
   // текущее состояние
   const auto &cs = this->state_;
   // новое состояние
   auto ns = this->state_;
 
+  // при включении бризера восстанавливаем запомненный программный авто-режим
+  if (this->auto_restore_ && !cs.power_state && call->get_power_state().value_or(false) &&
+      !call->get_auto_state().has_value() && !call->get_fan_speed().has_value() &&
+      (!call->get_gate_position().has_value() ||
+       *call->get_gate_position() == TionGatePosition::OUTDOOR)) {
+    this->auto_restore_ = false;
+    TION_LOGI(TAG, "Restore auto state after power on");
+    // дальше сработает обычная обработка включения авто-режима
+    call->set_auto_state(true);
+  }
+
   if (call->get_auto_state().has_value()) {
+    // явное управление авто-режимом отменяет его восстановление
+    this->auto_restore_ = false;
     const auto auto_state = *call->get_auto_state();
     if (cs.auto_state != auto_state) {
       // нативный авто-режим управляется самим устройством и не требует настройки
@@ -257,6 +270,8 @@ TionState TionApiBase::make_write_state_(TionStateCall *call) const {
   ns.comm_source = ns.auto_state ? CommSource::AUTO : CommSource::USER;
 
   if (call->get_fan_speed().has_value()) {
+    // ручной выбор скорости отменяет восстановление авто-режима
+    this->auto_restore_ = false;
     const auto fan_speed = *call->get_fan_speed();
 
     // скорость 0 поддерживается не для всех бризеров
@@ -292,9 +307,14 @@ TionState TionApiBase::make_write_state_(TionStateCall *call) const {
       ns.power_state = power_state;
       // если ручное выключение, то выключаем авто-режим
       if (!call->get_auto_state().value_or(false) && !power_state) {
-        // TODO нужно ли восстановить авто-режим при ручном включении?
         ns.auto_state = false;
         TION_LOGI(TAG, "Auto is turned off by manual power off");
+        // программный авто-режим запоминаем для восстановления при следующем включении
+        this->auto_restore_ =
+            cs.auto_state && !this->traits_.supports_native_auto && !call->get_auto_state().has_value();
+        if (this->auto_restore_) {
+          TION_LOGI(TAG, "Auto state will be restored on next power on");
+        }
       }
     }
   }
@@ -344,6 +364,10 @@ TionState TionApiBase::make_write_state_(TionStateCall *call) const {
   if (this->traits_.supports_gate_position_change) {
     if (call->get_gate_position().has_value()) {
       auto gate_position = *call->get_gate_position();
+      if (gate_position != TionGatePosition::OUTDOOR) {
+        // авто-режим работает только с забором воздуха снаружи
+        this->auto_restore_ = false;
+      }
       switch (gate_position) {
         case TionGatePosition::OUTDOOR: {
           break;
@@ -506,6 +530,11 @@ TionApiBase::TionApiBase()
 }
 
 void TionApiBase::notify_state_(uint32_t request_id) {
+  // включение бризера без авто-режима инвалидирует запомненный авто-режим
+  if (this->state_.power_state && !this->state_.auto_state) {
+    this->auto_restore_ = false;
+  }
+
   TionStateCall *call = nullptr;
 
   if (this->is_soft_boost_running_()) {

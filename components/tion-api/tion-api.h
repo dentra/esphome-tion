@@ -370,7 +370,7 @@ class TionApiBase {
   TionState state_{};
   uint32_t request_id_{};
 
-  TionState make_write_state_(TionStateCall *call) const;
+  TionState make_write_state_(TionStateCall *call);
 
   struct : public PresetData {
     uint32_t start_time;
@@ -398,6 +398,8 @@ class TionApiBase {
   uint8_t auto_min_fan_speed_{};
   uint8_t auto_max_fan_speed_{};
   std::function<uint8_t(uint16_t current)> auto_update_func_;
+  // авто-режим был включен перед ручным выключением, его нужно восстановить при включении
+  bool auto_restore_{};
 
   on_ready_type on_ready_{};
   on_state_type on_state_{};
