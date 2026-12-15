@@ -58,7 +58,7 @@ struct tioniq_state_t {
   uint8_t timer;
   // Байт 5-6. PM2.5 в мкг/м3, 0x8000 - датчик не готов.
   uint16_t pm_value;
-  // Байт 7-8. VOC в ppb.
+  // Байт 7-8. Сырое значение VOC.
   uint16_t voc_value;
   // Байт 9-12. Время работы в секундах.
   uint32_t work_time;

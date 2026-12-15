@@ -398,6 +398,8 @@ void TionIqApi::update_state_(const tioniq_state_t &state) {
   } else if (state.pm_value != PM25_NOT_READY) {
     this->pm25_ = static_cast<float>(state.pm_value);
   }
+  // Сырое значение без фильтрации: на IQ 200 датчика VOC нет (всегда 0),
+  // поведение IQ 400 в standby и при прогреве на устройстве не проверено.
   this->voc_ = static_cast<float>(state.voc_value);
 
   this->dump_state_();
