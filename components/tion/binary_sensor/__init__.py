@@ -59,6 +59,9 @@ PC = new_pc(
             CONF_DEVICE_CLASS: DEVICE_CLASS_RUNNING,
             CONF_ICON: cgp.ICON_FAN_AUTO,
         },
+        "biosafety": {
+            CONF_ICON: "mdi:shield-check",
+        },
         # aliases
         "buzzer": "sound",
         "heat": "heater",

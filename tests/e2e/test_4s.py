@@ -93,3 +93,27 @@ async def test_preset_from_select(device: Device) -> None:
 
     await device.wait_for(lambda: emu.state.fan_speed == 2 and emu.state.target_temperature == 16, what="home preset")
     await device.wait_for(lambda: device.value("select.4s_presets") == "home", what="home preset is active")
+
+
+async def test_fan_speed_wakes_on_retained_speed(device: Device) -> None:
+    emu = device.emu4s
+    await device.wait_for(lambda: device.value("number.4s_fan_speed") == 2, what="number fan speed 2")
+    await device.wait_for(lambda: device.value("select.4s_fan_speed") == "2", what="select fan speed 2")
+
+    device.client.switch_command(device.key("switch.4s_power"), False)
+    await device.wait_for(lambda: not emu.state.power_state, what="breezer power off")
+    assert emu.state.fan_speed == 2
+    await device.wait_for(lambda: device.value("number.4s_fan_speed") == 0, what="number fan speed 0")
+    await device.wait_for(lambda: device.value("select.4s_fan_speed") == "0", what="select fan speed 0")
+
+    device.client.number_command(device.key("number.4s_fan_speed"), 2)
+    await device.wait_for(lambda: emu.state.power_state and emu.state.fan_speed == 2, what="wake by number")
+    await device.wait_for(lambda: device.value("number.4s_fan_speed") == 2, what="number fan speed restored 2")
+
+    device.client.switch_command(device.key("switch.4s_power"), False)
+    await device.wait_for(lambda: not emu.state.power_state, what="breezer power off again")
+    await device.wait_for(lambda: device.value("select.4s_fan_speed") == "0", what="select fan speed 0 again")
+
+    device.client.select_command(device.key("select.4s_fan_speed"), "2")
+    await device.wait_for(lambda: emu.state.power_state and emu.state.fan_speed == 2, what="wake by select")
+    await device.wait_for(lambda: device.value("select.4s_fan_speed") == "2", what="select fan speed restored 2")

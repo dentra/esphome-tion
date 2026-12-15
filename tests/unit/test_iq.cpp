@@ -463,6 +463,14 @@ TEST_CASE("iq ble: pm2.5 and air quality") {
     st.voc_value = 123;
     h.receive(state_response(st, 1));
     CHECK(h.api.get_voc() == 123.0f);
+
+    st.power_state = false;
+    h.receive(state_response(st, 2));
+    CHECK(h.api.get_voc() == 123.0f);
+
+    st.voc_value = 0;
+    h.receive(state_response(st, 3));
+    CHECK(h.api.get_voc() == 0.0f);
   }
   SUBCASE("periodic 0x8000 holds last valid value while powered on and resets in standby") {
     st.power_state = true;
@@ -646,6 +654,8 @@ TEST_CASE("iq ble: live command sequence") {
   CHECK(h.api.get_state().get_fan_speed() == 0);
   // standby reports fan speed 0, the last known speed is kept
   CHECK(h.api.get_state().fan_speed == 1);
+  CHECK(std::isnan(h.api.get_pm25()));
+  CHECK(h.api.get_voc() == 0.0f);
   CHECK_FALSE(h.api.is_busy());
 }
 

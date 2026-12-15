@@ -96,6 +96,32 @@ BREEZER_TYPES = {
     "3s": tion_ns.class_("Tion3sApiComponent", TionApiComponent),
     "4s": tion_ns.class_("Tion4sApiComponent", TionApiComponent),
     "lt": tion_ns.class_("TionLtApiComponent", TionApiComponent),
+    "iq": tion_ns.class_("TionIqApiComponent", TionApiComponent),
+}
+
+# entity types supported only by the type iq
+IQ_ONLY_ENTITY_TYPES = {
+    "binary_sensor": ["biosafety"],
+    "sensor": ["pm25", "voc"],
+    "switch": ["lock"],
+    "select": ["led_mode"],
+    "text_sensor": ["air_quality"],
+}
+# entity types not supported by the type iq, it has native auto mode and no heater
+IQ_UNSUPPORTED_ENTITY_TYPES = {
+    "climate": None,
+    "number": [
+        "target_temperature",
+        "auto_setpoint",
+        "auto_min_fan_speed",
+        "auto_max_fan_speed",
+        "auto_min_speed",
+        "auto_max_speed",
+    ],
+    "switch": [
+        "heater",
+        "heat",
+    ],
 }
 
 PRESET_GATE_POSITIONS = {
@@ -175,6 +201,24 @@ def validate_enable_kiv(config):
     return config
 
 
+def validate_iq(config):
+    if config[CONF_TYPE] != "iq":
+        return config
+    if CONF_AUTO in config:
+        raise cv.Invalid(
+            f"{CONF_AUTO} is not supported for the type iq, it has native auto mode",
+            path=[CONF_AUTO],
+        )
+    for name, preset in config.get(CONF_PRESETS, {}).items():
+        for key in (CONF_HEATER, CONF_TEMPERATURE, CONF_GATE_POSITION):
+            if preset[key] is not None:
+                raise cv.Invalid(
+                    f"{key} is not supported for the type iq",
+                    path=[CONF_PRESETS, name, key],
+                )
+    return config
+
+
 CONFIG_SCHEMA = cv.All(
     cv.ensure_list(
         cv.Schema(
@@ -199,6 +243,7 @@ CONFIG_SCHEMA = cv.All(
         .extend(cv.polling_component_schema("60s")),
         cgp.validate_type(CONF_BUTTON_PRESETS, "lt"),
         validate_enable_kiv,
+        validate_iq,
     ),
 )
 
@@ -219,7 +264,51 @@ def _final_validate_enable_kiv(config):
     return config
 
 
-FINAL_VALIDATE_SCHEMA = _final_validate_enable_kiv
+def _final_validate_iq_entities(config):
+    types = {str(conf[CONF_ID]): conf[CONF_TYPE] for conf in config}
+    full_config = fv.full_config.get()
+
+    def entity_tion_type(entity: dict):
+        tion_id = entity.get(CONF_TION_ID)
+        if tion_id is not None and str(tion_id) in types:
+            return types[str(tion_id)]
+        if len(types) == 1:
+            return next(iter(types.values()))
+        return None
+
+    def tion_entities(domain: str):
+        for entity in full_config.get(domain, []):
+            if entity.get(CONF_PLATFORM) == "tion":
+                yield entity
+
+    for domain, entity_types in IQ_ONLY_ENTITY_TYPES.items():
+        for entity in tion_entities(domain):
+            if entity.get(CONF_TYPE) in entity_types and entity_tion_type(entity) != "iq":
+                raise cv.Invalid(
+                    f"{domain} type {entity[CONF_TYPE]} is supported only for the type iq"
+                )
+
+    for domain, entity_types in IQ_UNSUPPORTED_ENTITY_TYPES.items():
+        for entity in tion_entities(domain):
+            if entity_types is not None and entity.get(CONF_TYPE) not in entity_types:
+                continue
+            if entity_tion_type(entity) == "iq":
+                if entity_types is None:
+                    raise cv.Invalid(f"{domain} is not supported for the type iq, use fan instead")
+                raise cv.Invalid(
+                    f"{domain} type {entity[CONF_TYPE]} is not supported for the type iq"
+                )
+
+    return config
+
+
+def _final_validate(config):
+    _final_validate_enable_kiv(config)
+    _final_validate_iq_entities(config)
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 async def new_vport_api_wrapper(config: dict, component_class: MockObjClass):
@@ -424,6 +513,9 @@ async def to_code(config: dict):
         if conf[CONF_ENABLE_KIV]:
             cg.add_build_flag("-DTION_ENABLE_KIV")
             cg.add(var.enable_kiv_support())
+        if conf[CONF_TYPE] == "iq":
+            # global build flag, changes TionStateCall layout for all translation units
+            cg.add_build_flag("-DTION_ENABLE_IQ")
 
 
 def new_pc(pc_cfg: dict[str, str | dict[str, Any]]):
