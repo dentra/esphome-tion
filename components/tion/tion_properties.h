@@ -497,7 +497,9 @@ struct FanSpeed : public sensor::FanSpeed {
     }
 
     if (state) {
-      if (state != c->state().fan_speed) {
+      // get_fan_speed() возвращает 0 при выключенном питании; при нативном авто-режиме
+      // выбор текущей скорости также должен отправить команду для выхода в ручной режим.
+      if (state != c->state().get_fan_speed() || (c->traits().supports_native_auto && c->state().auto_state)) {
         call->set_power_state(true);
         call->set_fan_speed(state);
       }
