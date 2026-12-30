@@ -153,3 +153,21 @@ def test_iq_entities_for_breezer_are_rejected(entity_type: str, section: str, la
     res = esphome_config(dst)
     assert res.returncode != 0
     assert f"{section} type {entity_type} is supported only for the type iq" in res.stdout + res.stderr
+
+
+@pytest.mark.parametrize(("block", "expected"), [
+    ("", None),
+    (" {}", None),
+    (" {kp: 0.2736}", {"kp": 0.2736, "ti": 16.0, "db": 8}),
+    (" {kp: 0.21, ti: 12, db: 6}", {"kp": 0.21, "ti": 12.0, "db": 6}),
+], ids=["null", "empty-map", "partial", "explicit"])
+def test_pi_profile(block, expected, tmp_path):
+    """Only explicit coefficients select Custom, before schema defaults are applied."""
+    src = ROOT / "tests" / "smoke" / "tion-auto-pi.yaml"
+    dst = tmp_path / src.name
+    template = src.read_text().replace("../../", f"{ROOT}/")
+    template = template.replace("  auto_pi_presets: !include", "  # auto_pi_presets: !include")
+    assert template.count("    pi_controller:\n") == 1
+    dst.write_text(template.replace("    pi_controller:\n", f"    pi_controller:{block}\n"))
+    auto = validated(dst)["tion"][0]["auto"]
+    assert auto["pi_controller"] == expected

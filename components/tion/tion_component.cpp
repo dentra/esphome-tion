@@ -41,6 +41,11 @@ void TionApiComponent::call_setup() {
   if (this->state_timeout_ > 0) {
     this->api_->set_boost_confirm_timeout(this->batch_timeout_ + this->state_timeout_);
   }
+#ifdef TION_ENABLE_PI_CONTROLLER
+  if (!this->traits().supports_native_auto) {
+    this->api_->auto_pi_init();
+  }
+#endif
 }
 
 void TionApiComponent::dump_config() {

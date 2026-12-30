@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <cinttypes>
@@ -605,6 +607,10 @@ void TionApiBase::notify_state_(uint32_t request_id) {
     delete call;
   }
 
+#ifdef TION_ENABLE_PI_CONTROLLER
+  this->auto_pause_check_();
+#endif
+
   if (this->on_state_) {
     this->on_state_(this->state_, request_id);
   }
@@ -730,6 +736,9 @@ void TionApiBase::boost_enable_(uint16_t boost_time, TionStateCall *call) {
   // нативный авто-режим выключаем, иначе устройство изменит скорость буста,
   // по окончании буста он восстановится из сохраненного состояния
   call->set_auto_state(this->traits_.supports_native_auto ? false : this->state_.auto_state);
+#ifdef TION_ENABLE_PI_CONTROLLER
+  this->auto_pause_check_();
+#endif
 }
 
 void TionApiBase::boost_save_state_() { this->boost_save_.from_state(this->state_); }
@@ -914,19 +923,183 @@ void TionApiBase::add_preset(const char *name, const PresetData &data) {
 
 #ifdef TION_ENABLE_PI_CONTROLLER
 void TionApiBase::set_auto_pi_data(float kp, float ti, int db) {
-  if (kp > 0 && ti > 0) {
+  if (db < 0) {
+    TION_LOGW(TAG, "Invalid db=%d, clamping to 0", db);
+    db = 0;
+  }
+  if (kp > 0.0f && ti > 0.0f) {
+    this->custom_kp_ = kp;
+    this->custom_ti_ = ti;
+    this->custom_db_ = db;
+    this->auto_pi_profile_ = AutoPIProfile::CUSTOM;
+    this->auto_pi_dirty_ = false;
     this->auto_pi_.reset(kp, ti, db);
+    this->auto_pi_active_ = false;
+    this->notify_auto_state_();
   } else {
     TION_LOGW(TAG, "Invalid Kp=%.04f or Ti=%.04f", kp, ti);
   }
 }
+
+void TionApiBase::set_auto_pi_custom_data(float kp, float ti, int db) {
+  if (db < 0) {
+    TION_LOGW(TAG, "Invalid db=%d, clamping to 0", db);
+    db = 0;
+  }
+  if (kp > 0.0f && ti > 0.0f) {
+    this->custom_kp_ = kp;
+    this->custom_ti_ = ti;
+    this->custom_db_ = db;
+    if (this->auto_pi_profile_ == AutoPIProfile::CUSTOM) {
+      this->recompute_auto_pi_(true);
+    }
+  } else {
+    TION_LOGW(TAG, "Invalid custom Kp=%.04f or Ti=%.04f", kp, ti);
+  }
+}
+
+void TionApiBase::set_auto_pi_profile(AutoPIProfile profile) {
+  this->auto_pi_profile_ = profile;
+  this->recompute_auto_pi_(true);
+}
+
+void TionApiBase::set_auto_room_volume(uint16_t volume) {
+  const uint16_t clamped = std::clamp<uint16_t>(volume, TION_AUTO_MIN_ROOM_VOLUME, TION_AUTO_MAX_ROOM_VOLUME);
+  if (clamped != volume) {
+    TION_LOGW(TAG, "Room volume %u m3 out of range [%u..%u], clamping to %u", volume, TION_AUTO_MIN_ROOM_VOLUME,
+              TION_AUTO_MAX_ROOM_VOLUME, clamped);
+  }
+  this->auto_room_volume_ = clamped;
+  if (this->auto_pi_profile_ == AutoPIProfile::AUTO || this->auto_pi_dirty_) {
+    this->recompute_auto_pi_(true);
+  } else {
+    this->notify_auto_state_();
+  }
+}
+
+bool TionApiBase::set_auto_prod(const uint8_t *prod, size_t count) {
+  const uint8_t max_spd = this->traits_.max_fan_speed;
+  if (prod == nullptr || count != max_spd || max_spd < 2 || max_spd > 6) {
+    TION_LOGW(TAG, "Invalid auto productivity table size %zu (expected %u)", count, max_spd);
+    return false;
+  }
+  if (prod[0] == 0) {
+    TION_LOGW(TAG, "Invalid auto productivity[1]=0, must be > 0");
+    return false;
+  }
+  for (size_t i = 1; i < count; i++) {
+    if (prod[i] < prod[i - 1] + 2) {
+      TION_LOGW(TAG, "Invalid auto productivity: step must be >= 2 m3/h (%u vs %u at speed %zu)", prod[i],
+                prod[i - 1], i + 1);
+      return false;
+    }
+  }
+  this->custom_auto_prod_[0] = 0;
+  for (size_t i = 0; i < count; i++) {
+    this->custom_auto_prod_[i + 1] = prod[i];
+  }
+  this->traits_.auto_prod = this->custom_auto_prod_;
+  if (this->auto_max_fan_speed_ > 0) {
+    this->auto_pi_.set_min(this->traits_.auto_prod[this->auto_min_fan_speed_]);
+    this->auto_pi_.set_max(this->traits_.auto_prod[this->auto_max_fan_speed_]);
+  }
+  this->recompute_auto_pi_(true);
+  return true;
+}
+
+void TionApiBase::auto_pi_init() {
+  if (this->auto_pi_dirty_) {
+    this->recompute_auto_pi_(false);
+  }
+}
+
+void TionApiBase::recompute_auto_pi_(bool notify) {
+  float kp = this->custom_kp_;
+  float ti = this->custom_ti_;
+  int db = this->custom_db_;
+
+  if (this->auto_pi_profile_ == AutoPIProfile::AUTO) {
+    const uint8_t max_spd = this->traits_.max_fan_speed;
+    const uint8_t *prod = this->traits_.auto_prod;
+    if (prod != nullptr && max_spd >= 2 && prod[max_spd] > 0) {
+      // Model v2.2: s_cap is computed strictly from static traits_.auto_prod (never depends on max_fan_speed)
+      const float q_max = static_cast<float>(prod[max_spd]);
+      uint8_t cap_idx = max_spd;
+      for (uint8_t i = 2; i <= max_spd; i++) {
+        if (static_cast<float>(prod[i]) >= 0.58f * q_max) {
+          cap_idx = i;
+          break;
+        }
+      }
+      const float v_up_cap = static_cast<float>(prod[cap_idx - 1]) +
+                             0.25f * static_cast<float>(prod[cap_idx] - prod[cap_idx - 1]);
+      const float q1 = static_cast<float>(prod[1]);
+      const float q2 = static_cast<float>(prod[2]);
+      const float dv_active = std::max(v_up_cap - q1, 10.0f);
+      const float kp_base = dv_active / 210.0f;
+
+      const float vol = static_cast<float>(
+          std::clamp<uint16_t>(this->auto_room_volume_, TION_AUTO_MIN_ROOM_VOLUME, TION_AUTO_MAX_ROOM_VOLUME));
+      const float ach2 = std::max(q2, 10.0f) / std::max(vol, 8.0f);
+      const float f_vol = std::clamp(std::pow(1.0f / ach2, 0.35f), 0.55f, 1.45f);
+
+      const float sp_eff = (this->auto_setpoint_ >= TION_AUTO_MIN_SETPOINT)
+                               ? static_cast<float>(this->auto_setpoint_)
+                               : 780.0f;
+      const float f_sp = std::clamp(std::pow(360.0f / std::max(sp_eff - 420.0f, 120.0f), 0.25f), 0.80f, 1.25f);
+
+      const float sigma_n = this->auto_noise_sigma_;
+      const float f_noise = std::clamp(std::pow(2.1f / std::max(sigma_n, 2.1f), 0.55f), 0.55f, 1.0f);
+
+      const float f_min0 = (this->auto_min_fan_speed_ == 0) ? (1.0f + 0.35f * (q1 / dv_active)) : 1.0f;
+
+      const float kp_raw = kp_base * f_vol * f_sp * f_noise * f_min0;
+      const float kp_step_cap = std::max(0.06f * (q2 - q1), 0.10f);
+      kp = std::clamp(std::min(kp_raw, kp_step_cap), 0.08f, 0.36f);
+
+      const float dq_active = std::max(q2 - q1, 4.0f);
+      const float f_ti_min0 = (this->auto_min_fan_speed_ == 0) ? 0.80f : 1.0f;
+      ti = std::clamp((66.0f / std::sqrt(dq_active)) * f_ti_min0, 10.0f, 24.0f);
+
+      db = std::clamp(static_cast<int>(std::lround(2.2f * sigma_n)), 4, 6);
+
+      kp = std::round(kp * 1000.0f) * 0.001f;
+      ti = std::round(ti * 10.0f) * 0.1f;
+    } else {
+      kp = TION_AUTO_KP;
+      ti = TION_AUTO_TI;
+      db = TION_AUTO_DB;
+    }
+  }
+
+  this->auto_pi_dirty_ = false;
+  const bool changed =
+      (kp != this->auto_pi_.get_kp()) || (ti != this->auto_pi_.get_ti()) || (db != this->auto_pi_.get_db());
+  this->auto_pi_.reconfigure(kp, ti, db);
+  if (changed) {
+    TION_LOGI(TAG, "Auto PI [%s]: kp=%.3f, ti=%.1f, db=%d (vol=%u m3, sp=%d, min=%u)",
+              this->auto_pi_profile_ == AutoPIProfile::AUTO ? "Auto" : "Custom", kp, ti, db, this->auto_room_volume_,
+              this->auto_setpoint_, this->auto_min_fan_speed_);
+  }
+  if (notify) {
+    this->notify_auto_state_();
+  }
+}
 #endif
+
+void TionApiBase::notify_auto_state_() {
+  // сначала уведомим все сущности об изменениях, но только если состояние уже получено от бризера
+  if (this->on_state_ && this->state_.is_initialized()) {
+    this->on_state_(this->state_, 0);
+  }
+}
 
 void TionApiBase::set_auto_min_fan_speed(uint8_t auto_min_fan_speed) {
   if (auto_min_fan_speed > this->traits_.max_fan_speed - 1) {
     TION_LOGW(TAG, "Invalid min fan speed %u", auto_min_fan_speed);
     return;
   }
+  const uint8_t prev_min = this->auto_min_fan_speed_;
   this->auto_min_fan_speed_ = auto_min_fan_speed;
   TION_LOGD(TAG, "New auto min fan speed: %u", this->auto_min_fan_speed_);
 
@@ -935,7 +1108,8 @@ void TionApiBase::set_auto_min_fan_speed(uint8_t auto_min_fan_speed) {
     TION_LOGD(TAG, "Fix auto max fan speed: %u", this->auto_max_fan_speed_);
   }
 
-  this->auto_update_fan_speed_();
+  const bool min_zero_crossed = (prev_min == 0) != (this->auto_min_fan_speed_ == 0);
+  this->auto_update_fan_speed_(min_zero_crossed);
 }
 
 void TionApiBase::set_auto_max_fan_speed(uint8_t auto_max_fan_speed) {
@@ -944,6 +1118,7 @@ void TionApiBase::set_auto_max_fan_speed(uint8_t auto_max_fan_speed) {
     return;
   }
 
+  const uint8_t prev_min = this->auto_min_fan_speed_;
   this->auto_max_fan_speed_ = auto_max_fan_speed;
   TION_LOGD(TAG, "New auto max fan speed: %u", this->auto_max_fan_speed_);
 
@@ -952,36 +1127,62 @@ void TionApiBase::set_auto_max_fan_speed(uint8_t auto_max_fan_speed) {
     TION_LOGD(TAG, "Fix auto min fan speed: %u", this->auto_min_fan_speed_);
   }
 
-  this->auto_update_fan_speed_();
+  const bool min_zero_crossed = (prev_min == 0) != (this->auto_min_fan_speed_ == 0);
+  this->auto_update_fan_speed_(min_zero_crossed);
 }
 
-void TionApiBase::auto_update_fan_speed_() {
+void TionApiBase::auto_update_fan_speed_(bool min_zero_crossed) {
 #ifdef TION_ENABLE_PI_CONTROLLER
-  this->auto_pi_.set_min(this->traits_.auto_prod[this->auto_min_fan_speed_]);
-  this->auto_pi_.set_max(this->traits_.auto_prod[this->auto_max_fan_speed_]);
+  if (this->traits_.auto_prod != nullptr) {
+    this->auto_pi_.set_min(this->traits_.auto_prod[this->auto_min_fan_speed_]);
+    this->auto_pi_.set_max(this->traits_.auto_prod[this->auto_max_fan_speed_]);
+  }
+  if (!this->auto_pi_active_) {
+    this->auto_pi_.reset();
+  }
+  if ((min_zero_crossed && this->auto_pi_profile_ == AutoPIProfile::AUTO) || this->auto_pi_dirty_) {
+    this->recompute_auto_pi_(false);
+  }
+#else
+  (void) min_zero_crossed;
 #endif
-  this->auto_reset();
+  TION_LOGD(TAG, "Auto update settings min: %u, max: %u, setpoint: %u", this->auto_min_fan_speed_,
+            this->auto_max_fan_speed_, this->auto_setpoint_);
+  this->notify_auto_state_();
+  if (this->auto_update_func_) {
+    this->auto_update_func_(0);
+  }
 }
 
 void TionApiBase::set_auto_setpoint(uint16_t setpoint) {
   this->auto_setpoint_ = setpoint;
-  this->auto_reset();
+  if (this->auto_update_func_) {
+    this->auto_reset();
+    return;
+  }
+#ifdef TION_ENABLE_PI_CONTROLLER
+  if (this->auto_pi_profile_ == AutoPIProfile::AUTO || this->auto_pi_dirty_) {
+    this->recompute_auto_pi_(true);
+  } else {
+    this->notify_auto_state_();
+  }
+#else
+  this->notify_auto_state_();
+#endif
 }
 
 void TionApiBase::auto_reset() {
   TION_LOGD(TAG, "Auto update settings min: %u, max: %u, setpoint: %u", this->auto_min_fan_speed_,
             this->auto_max_fan_speed_, this->auto_setpoint_);
-  // сначала уведомим все сущности об изменениях, но только если состояние уже получено от бризера
-  if (this->on_state_ && this->state_.is_initialized()) {
-    this->on_state_(this->state_, 0);
-  }
+  this->notify_auto_state_();
   // потом уведомим авто-режим
-  // здесь не проверяем auto_state, чтобы когда он включиться все уже было готово
+  // здесь не проверяем auto_state, чтобы когда он включится все уже было готово
   if (this->auto_update_func_) {
     this->auto_update_func_(0);
   } else {
 #ifdef TION_ENABLE_PI_CONTROLLER
     this->auto_pi_.reset();
+    this->auto_pi_active_ = false;
 #endif
   }
 }
@@ -989,11 +1190,17 @@ void TionApiBase::auto_reset() {
 bool TionApiBase::auto_update(uint16_t current, TionStateCall *call) {
   // нативным авто-режимом управляет само устройство
   if (!this->state_.auto_state || this->traits_.supports_native_auto) {
+#ifdef TION_ENABLE_PI_CONTROLLER
+    this->auto_pause_check_();
+#endif
     return false;
   }
 
   // режим турбо имеет приоритет
   if (this->is_boost_running()) {
+#ifdef TION_ENABLE_PI_CONTROLLER
+    this->auto_pause_check_();
+#endif
     return false;
   }
 
@@ -1002,7 +1209,7 @@ bool TionApiBase::auto_update(uint16_t current, TionStateCall *call) {
     return false;
   }
 
-  if (current < TION_AUTO_MIN_SETPOINT) {
+  if (current == 0 || current > 5000 || (this->auto_update_func_ && current < TION_AUTO_MIN_SETPOINT)) {
     TION_LOGD(TAG, "Invalid co2 level: %u", current);
     return false;
   }
@@ -1020,7 +1227,8 @@ bool TionApiBase::auto_update(uint16_t current, TionStateCall *call) {
     }
   } else {
 #ifdef TION_ENABLE_PI_CONTROLLER
-    fan_speed = this->auto_pi_update_(current);
+    // Bound only the PI input. Keep the original reading available for diagnostics.
+    fan_speed = this->auto_pi_update_(std::max<uint16_t>(current, TION_AUTO_MIN_SETPOINT));
 #endif
   }
 
@@ -1039,13 +1247,45 @@ bool TionApiBase::auto_update(uint16_t current, TionStateCall *call) {
 }
 
 #ifdef TION_ENABLE_PI_CONTROLLER
+void TionApiBase::auto_pause_check_() {
+  if ((!this->state_.auto_state || this->is_boost_running()) && this->auto_pi_active_) {
+    TION_LOGD(TAG, "Reset PI state on auto pause/boost");
+    this->auto_pi_.reset();
+    this->auto_pi_active_ = false;
+  }
+}
+
 uint8_t TionApiBase::auto_pi_update_(uint16_t current) {
-  int rate = this->auto_pi_.update(this->auto_setpoint_, current);
-  TION_LOGV(TAG, "Auto PI rate: %d", rate);
-  if (rate > 0) {
-    // приводим m^3/h в скорость вентиляции
+  if (this->auto_pi_dirty_) {
+    this->recompute_auto_pi_(false);
+  }
+  this->auto_pi_active_ = true;
+  const float rate = this->auto_pi_.update(this->auto_setpoint_, current);
+  TION_LOGV(TAG, "Auto PI rate: %.2f", rate);
+  if (rate > 0.0f) {
+    const uint8_t cur_speed = this->state_.get_fan_speed();
+    constexpr float HYSTERESIS_UP_RATIO = 0.25f;    // +25% шага для перехода вверх
+    constexpr float HYSTERESIS_DOWN_RATIO = 0.10f;  // -10% шага для удержания текущей ступени
+
+    // приводим m^3/h в скорость вентиляции с асимметричным пропорциональным гистерезисом
     for (auto i = this->traits_.max_fan_speed; i > 0; i--) {
-      int test = this->traits_.auto_prod[i - 1];
+      const float base = this->traits_.auto_prod[i - 1];
+      const float step = this->traits_.auto_prod[i] - base;
+      float test = base;
+
+      if (i > cur_speed) {
+        // переход на более высокую скорость: требуем запас +25% от шага ступени
+        test += step * HYSTERESIS_UP_RATIO;
+      } else {
+        // удержание текущей (или более низкой) скорости: сбрасываем только при падении ниже -10% шага
+        test -= step * HYSTERESIS_DOWN_RATIO;
+        // не позволяем порогу удержания ступени min_speed+1 упасть ниже минимального расхода min_speed,
+        // иначе rate, зажатый снизу v_oa_min, никогда не вернёт вентилятор на min_speed
+        if (i == this->auto_min_fan_speed_ + 1) {
+          test = std::max(test, static_cast<float>(this->traits_.auto_prod[this->auto_min_fan_speed_]) + 0.5f);
+        }
+      }
+
       if (rate > test) {
         // отсечем нижний предел
         if (i < this->auto_min_fan_speed_) {
@@ -1059,6 +1299,11 @@ uint8_t TionApiBase::auto_pi_update_(uint16_t current) {
         return i;
       }
     }
+  }
+  // При min_fan_speed = 0 не выключаем работающий вентилятор, пока CO2 выше уставки
+  if (this->auto_min_fan_speed_ == 0 && this->state_.get_fan_speed() > 0 && this->auto_setpoint_ > 0 &&
+      current > static_cast<uint16_t>(this->auto_setpoint_)) {
+    return 1;
   }
   // не нашли подходящего значения, работаем по-минимуму
   return this->auto_min_fan_speed_;

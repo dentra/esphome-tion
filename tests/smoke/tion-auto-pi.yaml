@@ -1,0 +1,64 @@
+# Smoke test of packages/tion/auto_pi_presets.yaml + auto_co2_config.yaml + custom productivity on 3S.
+# Usage: scripts/smoke-test.sh
+substitutions:
+  node_name: tion-auto-pi
+  port_3s: /dev/null
+  tion_update_interval: 60s
+  tion_state_timeout: 3s
+  vport_source: github://dentra/esphome-components@master
+  pi_room_volume: "43"
+  pi_custom_kp: "0.18"
+  pi_custom_ti: "16.0"
+  pi_custom_db: "8"
+
+esphome:
+  name: $node_name
+  min_version: "2026.4.0"
+
+host:
+
+logger:
+  level: VERY_VERBOSE
+
+api:
+
+external_components:
+  - source: $vport_source
+    components:
+      - cgp
+      - etl
+      - vport
+    refresh: 1d
+  - source:
+      type: local
+      path: ../../components
+    components:
+      - tion
+      - tion-api
+      - tion_3s_uart
+
+packages:
+  auto_co2_config: !include ../../packages/tion/auto_co2_config.yaml
+  auto_pi_presets: !include ../../packages/tion/auto_pi_presets.yaml
+
+uart:
+  - { id: uart_3s, port: $port_3s, baud_rate: 115200 }
+
+vport:
+  - { platform: tion_3s_uart, id: vport_3s, uart_id: uart_3s }
+
+sensor:
+  - platform: template
+    id: fake_co2
+    lambda: return 800;
+
+tion:
+  id: tion_api
+  type: 3s
+  vport_id: vport_3s
+  update_interval: $tion_update_interval
+  state_timeout: $tion_state_timeout
+  auto:
+    co2: fake_co2
+    productivity: [28, 45, 62, 71, 89, 109]
+    pi_controller:

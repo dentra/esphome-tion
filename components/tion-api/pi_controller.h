@@ -13,45 +13,55 @@ namespace auto_co2 {
 /// @link https://www.sciencedirect.com/science/article/pii/S0378778823009477
 class PIController {
  public:
-  /// @param kp proportional gain [L/s.ppm-CO2]
-  /// @param ti integral gain [min]
+  /// @param kp proportional gain [m³/(h·ppm)]
+  /// @param ti integral time [min]
   /// @param db dead band [ppm]
-  /// @param v_oa_min minimum outdoor airflow rate [L/s]
-  /// @param v_oa_max maximum outdoor airflow rate [L/s]
+  /// @param min minimum outdoor airflow rate [m³/h]
+  /// @param max maximum outdoor airflow rate [m³/h]
   PIController(float kp, float ti, int db = 0, float min = NAN, float max = NAN)
-      : kp_(kp), ti_(ti), db_(db), v_oa_min_(min), v_oa_max_(max) {}
+      : kp_(kp), ti_(ti), db_(db < 0 ? 0 : db), v_oa_min_(min), v_oa_max_(max) {}
 
   /// @param setpoint CO2 setpoint [ppm]
   /// @param current CO2 concentration [ppm]
-  /// @return outdoor airflow rate [L/s]
+  /// @return outdoor airflow rate [m³/h]
   float update(int setpoint, int current);
 
-  void set_min(float min) { this->v_oa_min_ = min; }
-  void set_max(float max) { this->v_oa_max_ = max; }
+  void set_min(float min);
+  void set_max(float max);
+
+  float get_kp() const { return this->kp_; }
+  float get_ti() const { return this->ti_; }
+  int get_db() const { return this->db_; }
+  float get_ib() const { return this->ib_; }
+
+  /// @brief Bumplessly updates Kp, Ti, db preserving current integral airflow contribution.
+  void reconfigure(float kp, float ti, int db);
 
   /// @brief Resets integral error.
   void reset() {
-    this->ib_ = 0;
+    this->ib_ = (this->kp_ > 0.0f && this->v_oa_min_ > 0.0f) ? -this->ti_ * (this->v_oa_min_ / this->kp_) : 0.0f;
     this->last_time_ = 0;
+    this->interrupted_ = false;
   }
   /// @brief Resets Kp, Ti, db without touching min and max
   void reset(float kp, float ti, int db);
   void reset(float kp, float ti, int db, float min, float max);
 
  protected:
-  /// proportional gain [L/s.ppm-CO2]
+  /// proportional gain [m³/(h·ppm)]
   float kp_;
-  /// integral gain [min]
+  /// integral time [min]
   float ti_;
   /// dead band [ppm]
   int db_;
-  /// minimum outdoor airflow rate [L/s]
+  /// minimum outdoor airflow rate [m³/h]
   float v_oa_min_;
-  /// maximum outdoor airflow rate [L/s]
+  /// maximum outdoor airflow rate [m³/h]
   float v_oa_max_;
-  /// integral error with anti-integral windup [min.ppm-CO2].
+  /// integral error with anti-integral windup [min·ppm].
   float ib_{};
-  /// last time used in dt_() calculation.
+  bool interrupted_{};
+  /// Timestamp of the last valid update.
   uint32_t last_time_{};
 
   /// time step [ms].

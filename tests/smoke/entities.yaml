@@ -43,6 +43,7 @@ text_sensor:
   - { platform: tion, tion_id: $tid, name: "$p Errors", type: errors }
   - { platform: tion, tion_id: $tid, name: "$p Firmware Version", type: firmware_version }
   - { platform: tion, tion_id: $tid, name: "$p Hardware Version", type: hardware_version }
+  - { platform: tion, tion_id: $tid, name: "$p Auto PI Parameters", type: auto_pi_parameters }
 
 switch:
   - { platform: tion, tion_id: $tid, name: "$p Power", type: power }
@@ -61,11 +62,13 @@ number:
   - { platform: tion, tion_id: $tid, name: "$p Auto Setpoint", type: auto_setpoint }
   - { platform: tion, tion_id: $tid, name: "$p Auto Min Fan Speed", type: auto_min_fan_speed }
   - { platform: tion, tion_id: $tid, name: "$p Auto Max Fan Speed", type: auto_max_fan_speed }
+  - { platform: tion, tion_id: $tid, name: "$p Auto Room Volume", type: auto_room_volume }
 
 select:
   - { platform: tion, tion_id: $tid, name: "$p Air Intake", type: air_intake }
   - { platform: tion, tion_id: $tid, name: "$p Presets", type: presets }
   - { platform: tion, tion_id: $tid, name: "$p Fan Speed", type: fan_speed }
+  - { platform: tion, tion_id: $tid, name: "$p Auto PI Profile", type: auto_pi_profile, initial_option: Auto, restore_value: true }
 
 button:
   - platform: tion
