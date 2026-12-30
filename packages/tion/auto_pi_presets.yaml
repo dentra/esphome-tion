@@ -1,0 +1,44 @@
+substitutions:
+  pi_custom_kp: "0.18"
+  pi_custom_ti: "16.0"
+  pi_custom_db: "8"
+  pi_room_volume: "43"
+
+select:
+  # Выбор режима PI-регулятора (v1.5.2):
+  #   Auto (по умолчанию): автоматический расчет (kp, ti, db) по Модели v2.2
+  #     из таблицы расходов бризера, объема помещения, уставки CO2 и min_fan_speed
+  #   Custom: ручные параметры pi_custom_kp / pi_custom_ti / pi_custom_db из основного YAML-файла
+  - platform: tion
+    id: tion_auto_pi_profile
+    type: auto_pi_profile
+    name: Auto PI Profile
+    initial_option: Auto
+    restore_value: true
+
+number:
+  # Объем помещения (м³) для авторасчета PI-регулятора в режиме Auto.
+  - platform: tion
+    id: tion_auto_room_volume
+    type: auto_room_volume
+    name: Auto Room Volume
+    mode: box
+    initial_value: ${pi_room_volume}
+    restore_value: true
+
+text_sensor:
+  # Диагностика активных коэффициентов PI-регулятора в формате "kp / ti / db".
+  - platform: tion
+    id: tion_auto_pi_parameters
+    type: auto_pi_parameters
+    name: Auto PI Parameters
+
+esphome:
+  on_boot:
+    priority: 600
+    then:
+      - lambda: |-
+          #ifdef TION_ENABLE_PI_CONTROLLER
+          id(tion_api).api()->set_auto_pi_custom_data(
+              static_cast<float>(${pi_custom_kp}), static_cast<float>(${pi_custom_ti}), ${pi_custom_db});
+          #endif

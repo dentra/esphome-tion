@@ -44,6 +44,11 @@ template<typename C> class Controller {
         -> std::enable_if_t<sizeof(decltype(T::is_supported(c)) *) != 0, std::true_type>;
     template<typename T> std::false_type test_is_supported(...);
 
+    template<typename T>
+    auto test_api_only_set(TionApiComponent *c)
+        -> std::enable_if_t<sizeof(decltype(T::set(c, std::declval<const std::string &>())) *) != 0, std::true_type>;
+    template<typename T> std::false_type test_api_only_set(...);
+
     template<typename T, typename V>
     auto test_api_state_set(TionApiComponent *c, TionStateCall *call, V v)
         -> std::enable_if_t<sizeof(decltype(T::set(c, call, v)) *) != 0, std::true_type>;
@@ -74,6 +79,7 @@ template<typename C> class Controller {
     constexpr bool has_api_state_get() { return decltype(test_api_state_get<C>(TAC))::value; }
     constexpr bool has_api_get() { return decltype(test_api_get<C>(TAC))::value; }
 
+    constexpr bool has_api_only_set() { return decltype(test_api_only_set<C>(TAC))::value; }
     template<typename V> constexpr bool has_api_state_set(V v) {
       return decltype(test_api_state_set<C>(TAC, TSC, v))::value;
     }
@@ -540,6 +546,35 @@ struct AutoSetpoint {
   static constexpr uint16_t get_max(TionApiComponent *c) { return TION_AUTO_MAX_SETPOINT; }
 };
 
+struct AutoRoomVolume {
+  static bool is_supported(TionApiComponent * c) {
+#ifdef TION_ENABLE_PI_CONTROLLER
+    return !c->traits().supports_native_auto;
+#else
+    (void) c;
+    return false;
+#endif
+  }
+  static uint16_t get(TionApiComponent *c) {
+#ifdef TION_ENABLE_PI_CONTROLLER
+    return c->api()->get_auto_room_volume();
+#else
+    (void) c;
+    return TION_AUTO_DEFAULT_ROOM_VOLUME;
+#endif
+  }
+  static void set(TionApiComponent *c, uint16_t state) {
+#ifdef TION_ENABLE_PI_CONTROLLER
+    c->api()->set_auto_room_volume(state);
+#else
+    (void) c;
+    (void) state;
+#endif
+  }
+  static constexpr uint16_t get_min(TionApiComponent * /*c*/) { return TION_AUTO_MIN_ROOM_VOLUME; }
+  static constexpr uint16_t get_max(TionApiComponent * /*c*/) { return TION_AUTO_MAX_ROOM_VOLUME; }
+};
+
 struct TargetTemperature : public sensor::TargetTemperature {
   static void set(TionStateCall *call, int8_t state) { call->set_target_temperature(state); }
 
@@ -606,6 +641,26 @@ struct AirQuality {
   static std::string get(TionApiComponent *c, const TionState & /*state*/) { return iq::api(c)->get_air_quality(); }
 };
 #endif
+struct AutoPiParameters {
+  static bool is_supported(TionApiComponent * c) {
+#ifdef TION_ENABLE_PI_CONTROLLER
+    return !c->traits().supports_native_auto;
+#else
+    (void) c;
+    return false;
+#endif
+  }
+  static std::string get(TionApiComponent *c) {
+#ifdef TION_ENABLE_PI_CONTROLLER
+    constexpr size_t AUTO_PI_PARAMS_BUF_SIZE = 24;
+    return str_snprintf("%.3f / %.1f / %d", AUTO_PI_PARAMS_BUF_SIZE, c->api()->get_auto_pi_kp(),
+                        c->api()->get_auto_pi_ti(), c->api()->get_auto_pi_db());
+#else
+    (void) c;
+    return {};
+#endif
+  }
+};
 
 }  // namespace text_sensor
 
@@ -715,6 +770,41 @@ struct LedMode {
   }
 };
 #endif
+struct AutoPiProfile {
+  static bool is_supported(TionApiComponent * c) {
+#ifdef TION_ENABLE_PI_CONTROLLER
+    return !c->traits().supports_native_auto;
+#else
+    (void) c;
+    return false;
+#endif
+  }
+  static FixedVector<const char *> get_options(TionApiComponent * /*c*/) {
+#ifdef TION_ENABLE_PI_CONTROLLER
+    return {"Auto", "Custom"};
+#else
+    return {};
+#endif
+  }
+  static const char *get(TionApiComponent *c) {
+#ifdef TION_ENABLE_PI_CONTROLLER
+    return c->api()->get_auto_pi_profile() == dentra::tion::AutoPIProfile::CUSTOM ? "Custom" : "Auto";
+#else
+    (void) c;
+    return {};
+#endif
+  }
+  static void set(TionApiComponent *c, const std::string &profile) {
+#ifdef TION_ENABLE_PI_CONTROLLER
+    const auto mode = std::strcmp(profile.c_str(), "Custom") == 0 ? dentra::tion::AutoPIProfile::CUSTOM
+                                                                  : dentra::tion::AutoPIProfile::AUTO;
+    c->api()->set_auto_pi_profile(mode);
+#else
+    (void) c;
+    (void) profile;
+#endif
+  }
+};
 
 }  // namespace select
 

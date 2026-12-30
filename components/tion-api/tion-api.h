@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <initializer_list>
 #include <vector>
 #include <type_traits>
 #include <functional>
@@ -16,6 +17,13 @@ namespace dentra {
 namespace tion {
 
 enum class CommSource : uint8_t { AUTO = 0, USER = 1 };
+
+#ifdef TION_ENABLE_PI_CONTROLLER
+enum class AutoPIProfile : uint8_t {
+  AUTO = 0,
+  CUSTOM = 1,
+};
+#endif
 
 struct TionTraits {
   struct {
@@ -353,6 +361,18 @@ class TionApiBase {
   void auto_reset();
 #ifdef TION_ENABLE_PI_CONTROLLER
   void set_auto_pi_data(float kp, float ti, int db);
+  void set_auto_pi_custom_data(float kp, float ti, int db);
+  void set_auto_pi_profile(AutoPIProfile profile);
+  AutoPIProfile get_auto_pi_profile() const { return this->auto_pi_profile_; }
+  void set_auto_room_volume(uint16_t volume);
+  uint16_t get_auto_room_volume() const { return this->auto_room_volume_; }
+  bool set_auto_prod(const uint8_t *prod, size_t count);
+  bool set_auto_prod(std::initializer_list<uint8_t> prod) { return this->set_auto_prod(prod.begin(), prod.size()); }
+  void auto_pi_init();
+  float get_auto_pi_kp() const { return this->auto_pi_.get_kp(); }
+  float get_auto_pi_ti() const { return this->auto_pi_.get_ti(); }
+  int get_auto_pi_db() const { return this->auto_pi_.get_db(); }
+  float get_auto_pi_ib() const { return this->auto_pi_.get_ib(); }
 #endif
   void set_auto_setpoint(uint16_t setpoint);
   void set_auto_min_fan_speed(uint8_t auto_min_fan_speed);
@@ -393,6 +413,15 @@ class TionApiBase {
 
 #ifdef TION_ENABLE_PI_CONTROLLER
   auto_co2::PIController auto_pi_;
+  bool auto_pi_active_{};
+  bool auto_pi_dirty_{true};
+  AutoPIProfile auto_pi_profile_{AutoPIProfile::AUTO};
+  uint16_t auto_room_volume_{TION_AUTO_DEFAULT_ROOM_VOLUME};
+  float auto_noise_sigma_{TION_AUTO_DEFAULT_NOISE_SIGMA};
+  float custom_kp_{TION_AUTO_KP};
+  float custom_ti_{TION_AUTO_TI};
+  int custom_db_{TION_AUTO_DB};
+  uint8_t custom_auto_prod_[7]{};
 #endif
   int16_t auto_setpoint_{};
   uint8_t auto_min_fan_speed_{};
@@ -415,8 +444,11 @@ class TionApiBase {
   void boost_cancel_(TionStateCall *call);
   void boost_save_state_();
 
-  void auto_update_fan_speed_();
+  void auto_update_fan_speed_(bool min_zero_crossed = false);
+  void notify_auto_state_();
 #ifdef TION_ENABLE_PI_CONTROLLER
+  void recompute_auto_pi_(bool notify = true);
+  void auto_pause_check_();
   uint8_t auto_pi_update_(uint16_t current);
 #endif
 

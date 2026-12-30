@@ -93,6 +93,17 @@ PC = new_pc(
                 initial_value=3,
             ),
         },
+        "auto_room_volume": {
+            CONF_ENTITY_CATEGORY: ENTITY_CATEGORY_CONFIG,
+            CONF_UNIT_OF_MEASUREMENT: "m³",
+            CONF_ICON: "mdi:cube-outline",
+            CONF_TRAITS: Traits(
+                step=1,
+                min_value=10,
+                max_value=150,
+                initial_value=43,
+            ),
+        },
         # aliases
         "fan": "fan_speed",
         "speed": "fan_speed",
@@ -139,7 +150,12 @@ def _final_validate_auto(config):
                 f"Conflict with tion[{tion[CONF_ID].id}].auto[{tion_type}]"
             )
 
-    for typ in ["auto_setpoint", "auto_min_fan_speed", "auto_max_fan_speed"]:
+    for typ in [
+        "auto_setpoint",
+        "auto_min_fan_speed",
+        "auto_max_fan_speed",
+        "auto_room_volume",
+    ]:
         if config[CONF_TYPE] == typ:
             check_type(typ)
 

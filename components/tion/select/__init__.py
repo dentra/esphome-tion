@@ -1,10 +1,18 @@
 import esphome.codegen as cg
+import esphome.config_validation as cv
 from esphome.components import select
-from esphome.const import CONF_ENTITY_CATEGORY, CONF_ICON, ENTITY_CATEGORY_CONFIG
+from esphome.const import (
+    CONF_ENTITY_CATEGORY,
+    CONF_ICON,
+    CONF_RESTORE_VALUE,
+    ENTITY_CATEGORY_CONFIG,
+)
 
 from .. import cgp, new_pc, tion_ns
 
 TionSelect = tion_ns.class_("TionSelect", select.Select, cg.Component)
+
+CONF_INITIAL_OPTION = "initial_option"
 
 PC = new_pc(
     {
@@ -23,6 +31,10 @@ PC = new_pc(
             CONF_ENTITY_CATEGORY: ENTITY_CATEGORY_CONFIG,
             CONF_ICON: cgp.ICON_LED_OUTLINE,
         },
+        "auto_pi_profile": {
+            CONF_ENTITY_CATEGORY: ENTITY_CATEGORY_CONFIG,
+            CONF_ICON: "mdi:tune-variant",
+        },
         # aliases
         "gate_position": "air_intake",
         "fan": "fan_speed",
@@ -30,8 +42,16 @@ PC = new_pc(
     }
 )
 
-CONFIG_SCHEMA = PC.select_schema(TionSelect)
+CONFIG_SCHEMA = PC.select_schema(
+    TionSelect,
+    {
+        cv.Optional(CONF_INITIAL_OPTION): cv.string_strict,
+        cv.Optional(CONF_RESTORE_VALUE): cv.boolean,
+    },
+)
 
 
 async def to_code(config: dict):
-    await PC.new_select(config)
+    var = await PC.new_select(config)
+    cgp.setup_value(config, CONF_RESTORE_VALUE, var.set_restore_value)
+    cgp.setup_value(config, CONF_INITIAL_OPTION, var.set_initial_option)
